@@ -46,6 +46,7 @@ public sealed class ArrowEngine : IDisposable
     private readonly Stack<ArrowWindow> _pool = new();
     private readonly List<FlyingArrow> _flying = [];
     private readonly List<StuckArrow> _stuck = [];
+    private bool _isUpdating;
     private bool _disposed;
 
     public event Action? OnArrowStick;
@@ -129,99 +130,118 @@ public sealed class ArrowEngine : IDisposable
 
     public void Update(double dt)
     {
-        if (_disposed)
+        if (_disposed || _isUpdating)
         {
             return;
         }
 
-        // 1. Update flying arrows
-        for (int i = _flying.Count - 1; i >= 0; i--)
+        _isUpdating = true;
+        try
         {
-            var arrow = _flying[i];
-            arrow.Elapsed += dt;
-
-            if (arrow.Elapsed >= arrow.Shot.Duration)
+            // 1. Update flying arrows
+            for (int i = _flying.Count - 1; i >= 0; i--)
             {
-                double impactT = arrow.Shot.Duration;
-                double impactVx = arrow.Shot.Vx;
-                double impactVy = arrow.Shot.Vy + arrow.Shot.Gravity * impactT;
-                double impactAngleDeg = Math.Atan2(impactVy, impactVx) * 180.0 / Math.PI;
+                if (i >= _flying.Count)
+                {
+                    continue;
+                }
 
-                arrow.Projectile.SetEmbedded(true);
-                arrow.Rotate.Angle = impactAngleDeg;
-                arrow.Window.MoveTipToScreenPx(arrow.Shot.Target.X, arrow.Shot.Target.Y);
-                arrow.Window.ShowScreenCrack(impactAngleDeg);
-                arrow.Window.ShowImpactBurst(impactAngleDeg);
+                var arrow = _flying[i];
+                arrow.Elapsed += dt;
 
-                _flying.RemoveAt(i);
-                AddStuckArrow(arrow.Window, arrow.Rotate, impactAngleDeg);
-                OnArrowStick?.Invoke();
-                continue;
+                if (arrow.Elapsed >= arrow.Shot.Duration)
+                {
+                    _flying.RemoveAt(i);
+
+                    double impactT = arrow.Shot.Duration;
+                    double impactVx = arrow.Shot.Vx;
+                    double impactVy = arrow.Shot.Vy + arrow.Shot.Gravity * impactT;
+                    double impactAngleDeg = Math.Atan2(impactVy, impactVx) * 180.0 / Math.PI;
+
+                    arrow.Projectile.SetEmbedded(true);
+                    arrow.Rotate.Angle = impactAngleDeg;
+                    arrow.Window.MoveTipToScreenPx(arrow.Shot.Target.X, arrow.Shot.Target.Y);
+                    arrow.Window.ShowScreenCrack(impactAngleDeg);
+                    arrow.Window.ShowImpactBurst(impactAngleDeg);
+
+                    AddStuckArrow(arrow.Window, arrow.Rotate, impactAngleDeg);
+                    OnArrowStick?.Invoke();
+                    continue;
+                }
+
+                double t = arrow.Elapsed;
+                double x = arrow.Shot.Start.X + arrow.Shot.Vx * t;
+                double y = arrow.Shot.Start.Y + arrow.Shot.Vy * t + 0.5 * arrow.Shot.Gravity * t * t;
+                double vyNow = arrow.Shot.Vy + arrow.Shot.Gravity * t;
+
+                arrow.Rotate.Angle = Math.Atan2(vyNow, arrow.Shot.Vx) * 180.0 / Math.PI;
+                arrow.Window.MoveTipToScreenPx(x, y);
             }
 
-            double t = arrow.Elapsed;
-            double x = arrow.Shot.Start.X + arrow.Shot.Vx * t;
-            double y = arrow.Shot.Start.Y + arrow.Shot.Vy * t + 0.5 * arrow.Shot.Gravity * t * t;
-            double vyNow = arrow.Shot.Vy + arrow.Shot.Gravity * t;
+            // 2. Update stuck arrows (burst -> lively wobble -> idle hold -> fade)
+            for (int i = _stuck.Count - 1; i >= 0; i--)
+            {
+                if (i >= _stuck.Count)
+                {
+                    continue;
+                }
 
-            arrow.Rotate.Angle = Math.Atan2(vyNow, arrow.Shot.Vx) * 180.0 / Math.PI;
-            arrow.Window.MoveTipToScreenPx(x, y);
+                var stuck = _stuck[i];
+                stuck.Age += dt;
+
+                if (!stuck.BurstFinished)
+                {
+                    if (stuck.Age >= ImpactBurstDurationSeconds)
+                    {
+                        stuck.Window.HideImpactBurst();
+                        stuck.BurstFinished = true;
+                    }
+                    else
+                    {
+                        stuck.Window.UpdateImpactBurst(stuck.Age / ImpactBurstDurationSeconds);
+                    }
+                }
+
+                if (!stuck.WobbleSettled)
+                {
+                    if (stuck.Age < WobbleDurationSeconds)
+                    {
+                        stuck.Rotate.Angle = stuck.BaseAngleDeg + ComputeWobbleAngleDeg(stuck.Age);
+                    }
+                    else
+                    {
+                        stuck.Rotate.Angle = stuck.BaseAngleDeg;
+                        stuck.WobbleSettled = true;
+                    }
+                }
+
+                double opacity = 1.0;
+                if (stuck.ForceFade)
+                {
+                    stuck.FadeAge += dt;
+                    double fastFade = Math.Min(0.45, FadeDurationSeconds);
+                    opacity = 1.0 - (stuck.FadeAge / fastFade);
+                }
+                else if (stuck.Age > StickHoldSeconds)
+                {
+                    opacity = 1.0 - ((stuck.Age - StickHoldSeconds) / FadeDurationSeconds);
+                }
+
+                if (opacity <= 0.0)
+                {
+                    _stuck.RemoveAt(i);
+                    ReleaseWindow(stuck.Window);
+                }
+                else if (Math.Abs(opacity - stuck.LastOpacity) > 0.005)
+                {
+                    stuck.LastOpacity = opacity;
+                    stuck.Window.Opacity = opacity;
+                }
+            }
         }
-
-        // 2. Update stuck arrows (burst -> lively wobble -> idle hold -> fade)
-        for (int i = _stuck.Count - 1; i >= 0; i--)
+        finally
         {
-            var stuck = _stuck[i];
-            stuck.Age += dt;
-
-            if (!stuck.BurstFinished)
-            {
-                if (stuck.Age >= ImpactBurstDurationSeconds)
-                {
-                    stuck.Window.HideImpactBurst();
-                    stuck.BurstFinished = true;
-                }
-                else
-                {
-                    stuck.Window.UpdateImpactBurst(stuck.Age / ImpactBurstDurationSeconds);
-                }
-            }
-
-            if (!stuck.WobbleSettled)
-            {
-                if (stuck.Age < WobbleDurationSeconds)
-                {
-                    stuck.Rotate.Angle = stuck.BaseAngleDeg + ComputeWobbleAngleDeg(stuck.Age);
-                }
-                else
-                {
-                    stuck.Rotate.Angle = stuck.BaseAngleDeg;
-                    stuck.WobbleSettled = true;
-                }
-            }
-
-            double opacity = 1.0;
-            if (stuck.ForceFade)
-            {
-                stuck.FadeAge += dt;
-                double fastFade = Math.Min(0.45, FadeDurationSeconds);
-                opacity = 1.0 - (stuck.FadeAge / fastFade);
-            }
-            else if (stuck.Age > StickHoldSeconds)
-            {
-                opacity = 1.0 - ((stuck.Age - StickHoldSeconds) / FadeDurationSeconds);
-            }
-
-            if (opacity <= 0.0)
-            {
-                ReleaseWindow(stuck.Window);
-                _stuck.RemoveAt(i);
-            }
-            else if (Math.Abs(opacity - stuck.LastOpacity) > 0.005)
-            {
-                stuck.LastOpacity = opacity;
-                stuck.Window.Opacity = opacity;
-            }
+            _isUpdating = false;
         }
     }
 
