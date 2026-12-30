@@ -37,6 +37,8 @@ public partial class App : Application
 
     private bool _isPaused;
     private bool _isShuttingDown;
+    private bool IsAnyOwnMenuOpen =>
+        (_trayIcon?.IsMenuOpen == true) || (_archerWindow?.IsContextMenuOpen == true);
     private double _lastFrameSeconds;
     private double _totalTime;
 
@@ -94,8 +96,14 @@ public partial class App : Application
             Enabled = _settings.SoundEnabled
         };
 
-        _arrowEngine = new ArrowEngine();
+        _arrowEngine = new ArrowEngine
+        {
+            StickHoldSeconds = _settings.ArrowLifetimeSeconds
+        };
+        _arrowEngine.SetStickToWindows(_settings.StickToWindows);
+        _arrowEngine.SetMaxStuckArrows(_settings.MaxStuckArrows);
         _arrowEngine.OnArrowStick += () => _soundEffects?.PlayArrowStick();
+        _arrowEngine.OnArrowPop += () => _soundEffects?.PlayArrowPop();
 
         _archerWindow = new ArcherWindow();
         var character = CharacterRegistry.Create(_settings.CharacterId);
@@ -119,6 +127,9 @@ public partial class App : Application
             SetFrequency = SetFrequency,
             SetSizePreset = SetSizePreset,
             SetCharacter = SetCharacter,
+            ToggleStickToWindows = ToggleStickToWindows,
+            SetArrowLifetimeSeconds = SetArrowLifetimeSeconds,
+            SetMaxStuckArrows = SetMaxStuckArrows,
             ClearArrows = ClearArrows,
             ResetPosition = ResetPosition,
             ExitApp = RequestExit
@@ -201,7 +212,7 @@ public partial class App : Application
             aimTargetScreenPx = _clickTargetScreenPx;
         }
 
-        if (_settings.RandomShooting && !_isDrawing && !_isRecoiling && !_isReloading && !_archerWindow.IsDragging)
+        if (_settings.RandomShooting && !_isDrawing && !_isRecoiling && !_isReloading && !_archerWindow.IsDragging && !IsAnyOwnMenuOpen)
         {
             _nextRandomShotTimer -= dt;
             if (_nextRandomShotTimer <= 0.0)
@@ -287,7 +298,7 @@ public partial class App : Application
 
     private void OnGlobalLeftClick(int screenX, int screenY)
     {
-        if (_isPaused || _isShuttingDown || !_settings.ShootOnClick || _archerWindow is null)
+        if (_isPaused || _isShuttingDown || !_settings.ShootOnClick || _archerWindow is null || IsAnyOwnMenuOpen)
         {
             return;
         }
@@ -340,6 +351,11 @@ public partial class App : Application
 
         Point spawnLocal = character.GetProjectileSpawnLocal();
         if (!_archerWindow.TryGetScreenPointForLocal(spawnLocal, out Point spawnScreenPx))
+        {
+            return;
+        }
+
+        if (IsAnyOwnMenuOpen && !_arrowEngine.HasPooledWindow)
         {
             return;
         }
@@ -499,9 +515,38 @@ public partial class App : Application
         SyncAllMenus();
     }
 
+    private void ToggleStickToWindows()
+    {
+        _settings.StickToWindows = !_settings.StickToWindows;
+        _arrowEngine?.SetStickToWindows(_settings.StickToWindows);
+        _settings.Save();
+        SyncAllMenus();
+    }
+
+    private void SetArrowLifetimeSeconds(int seconds)
+    {
+        _settings.ArrowLifetimeSeconds = seconds;
+        _settings.Normalize();
+        if (_arrowEngine is not null)
+        {
+            _arrowEngine.StickHoldSeconds = _settings.ArrowLifetimeSeconds;
+        }
+        _settings.Save();
+        SyncAllMenus();
+    }
+
+    private void SetMaxStuckArrows(int maxCount)
+    {
+        _settings.MaxStuckArrows = maxCount;
+        _settings.Normalize();
+        _arrowEngine?.SetMaxStuckArrows(_settings.MaxStuckArrows);
+        _settings.Save();
+        SyncAllMenus();
+    }
+
     private void ClearArrows()
     {
-        _arrowEngine?.ClearAll();
+        _arrowEngine?.DropAllArrows();
     }
 
     private void ResetPosition()
@@ -529,7 +574,10 @@ public partial class App : Application
             SoundEnabled: _settings.SoundEnabled,
             Frequency: _settings.Frequency,
             SizePreset: _settings.SizePreset,
-            CharacterId: _settings.CharacterId);
+            CharacterId: _settings.CharacterId,
+            StickToWindows: _settings.StickToWindows,
+            ArrowLifetimeSeconds: _settings.ArrowLifetimeSeconds,
+            MaxStuckArrows: _settings.MaxStuckArrows);
 
         _archerWindow?.SyncMenuState(snapshot);
         _trayIcon?.SyncMenuState(snapshot);
@@ -732,6 +780,9 @@ public partial class App : Application
                 SoundEnabled = true,
                 Frequency = "Frequent",
                 SizePreset = "Large",
+                StickToWindows = false,
+                ArrowLifetimeSeconds = 0,
+                MaxStuckArrows = 30,
                 WindowLeft = -1234.0,
                 WindowTop = 678.0
             };
@@ -742,10 +793,109 @@ public partial class App : Application
                 roundTripped.SoundEnabled != original.SoundEnabled ||
                 roundTripped.Frequency != original.Frequency ||
                 roundTripped.SizePreset != original.SizePreset ||
+                roundTripped.StickToWindows != original.StickToWindows ||
+                roundTripped.ArrowLifetimeSeconds != original.ArrowLifetimeSeconds ||
+                roundTripped.MaxStuckArrows != original.MaxStuckArrows ||
                 roundTripped.WindowLeft != original.WindowLeft ||
                 roundTripped.WindowTop != original.WindowTop)
             {
                 Console.Error.WriteLine("FAIL: AppSettings JSON round-trip mismatch");
+                return 1;
+            }
+
+            // 7. Verify spring-damper wobble swings on impact, settles cleanly, and wakes on drag impulse.
+            double sAngle = 0.0;
+            double sVel = 760.0;
+            double sMaxPos = 0.0;
+            double sMaxNeg = 0.0;
+            bool sSettled = false;
+            for (int step = 0; step < 108; step++) // 1.8s at 60Hz
+            {
+                ArrowEngine.StepWobbleSpring(ref sAngle, ref sVel, 1.0 / 60.0, out sSettled);
+                if (sAngle > sMaxPos) sMaxPos = sAngle;
+                if (sAngle < sMaxNeg) sMaxNeg = sAngle;
+            }
+
+            if (sMaxPos < 10.0 || sMaxNeg > -10.0 || !sSettled || sAngle != 0.0)
+            {
+                Console.Error.WriteLine($"FAIL: Spring wobble invalid (maxPos={sMaxPos:F2}, maxNeg={sMaxNeg:F2}, settled={sSettled}, angle={sAngle:F3})");
+                return 1;
+            }
+
+            double impulse = ArrowEngine.ComputeWobbleImpulseDegPerSec(0.0, 0.0, 800.0);
+            if (Math.Abs(impulse) < 50.0)
+            {
+                Console.Error.WriteLine($"FAIL: Drag wobble impulse too weak ({impulse:F2})");
+                return 1;
+            }
+
+            sVel += impulse;
+            for (int step = 0; step < 108; step++)
+            {
+                ArrowEngine.StepWobbleSpring(ref sAngle, ref sVel, 1.0 / 60.0, out sSettled);
+            }
+            if (!sSettled || sAngle != 0.0)
+            {
+                Console.Error.WriteLine($"FAIL: Spring wobble did not re-settle after impulse (settled={sSettled}, angle={sAngle:F3})");
+                return 1;
+            }
+
+            // 8. Verify WindowTracker shake detection: steady drag & teleport keep energy 0; rapid reversals shake loose.
+            var testAnchor = WindowAnchor.ForWindow(new IntPtr(12345), 10, 10, 100, 100, 96, 3.0);
+            for (int i = 1; i <= 20; i++)
+            {
+                WindowTracker.UpdateMotionAndShake(testAnchor, 100 + i * 10, 100, 1.0 / 60.0,
+                    out _, out _, out _, out _, out _, out bool shakenSteady);
+                if (shakenSteady || testAnchor.ShakeEnergy != 0.0)
+                {
+                    Console.Error.WriteLine($"FAIL: Steady drag raised shake energy ({testAnchor.ShakeEnergy:F3})");
+                    return 1;
+                }
+            }
+
+            // Single-frame >220px jump (e.g. Maximize / Aero Snap) must not add shake energy.
+            WindowTracker.UpdateMotionAndShake(testAnchor, 700, 100, 1.0 / 60.0,
+                out _, out _, out _, out _, out _, out bool shakenTeleport);
+            if (shakenTeleport || testAnchor.ShakeEnergy != 0.0)
+            {
+                Console.Error.WriteLine($"FAIL: Teleport jump raised shake energy ({testAnchor.ShakeEnergy:F3})");
+                return 1;
+            }
+
+            // Vigorous back-and-forth shake including 0-velocity turnaround frames.
+            int[] shakePositions = [700, 720, 740, 740, 718, 696, 696, 720, 744, 744, 718, 692, 692, 720, 748];
+            bool everShakenLoose = false;
+            for (int i = 0; i < shakePositions.Length; i++)
+            {
+                WindowTracker.UpdateMotionAndShake(testAnchor, shakePositions[i], 100, 1.0 / 60.0,
+                    out _, out _, out _, out _, out _, out bool shaken);
+                if (shaken)
+                {
+                    everShakenLoose = true;
+                    break;
+                }
+            }
+            if (!everShakenLoose)
+            {
+                Console.Error.WriteLine($"FAIL: Rapid reversals did not shake loose (energy={testAnchor.ShakeEnergy:F3})");
+                return 1;
+            }
+
+            // 9. Verify WindowTracker snapshot and Screen/Desktop anchor evaluation run cleanly.
+            var tracker = new WindowTracker();
+            tracker.CaptureSnapshot();
+            var screenAnchor = tracker.CreateAnchorAtPoint(new Point(100, 100), stickToWindows: false);
+            var screenEval = tracker.EvaluateAnchor(screenAnchor, 1.0 / 60.0);
+            if (screenEval.Status != AnchorStatus.Alive || screenEval.IsOccluded)
+            {
+                Console.Error.WriteLine("FAIL: Screen anchor evaluation unexpected");
+                return 1;
+            }
+            var desktopAnchor = WindowAnchor.ForDesktop(new Point(100, 100));
+            var desktopEval = tracker.EvaluateAnchor(desktopAnchor, 1.0 / 60.0);
+            if (desktopEval.Status != AnchorStatus.Alive)
+            {
+                Console.Error.WriteLine("FAIL: Desktop anchor evaluation unexpected");
                 return 1;
             }
 

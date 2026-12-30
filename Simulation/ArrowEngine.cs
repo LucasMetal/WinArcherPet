@@ -1,6 +1,7 @@
 using System.Windows;
 using System.Windows.Media;
 using WinArcherPet.Characters;
+using WinArcherPet.Interop;
 using WinArcherPet.Windows;
 
 namespace WinArcherPet.Simulation;
@@ -15,11 +16,17 @@ public readonly record struct BallisticShot(
 
 public sealed class ArrowEngine : IDisposable
 {
-    private const int MaxStuckArrows = 18;
     public const double WobbleDurationSeconds = 0.65;
-    private const double StickHoldSeconds = 6.0;
-    private const double FadeDurationSeconds = 1.5;
     private const double ImpactBurstDurationSeconds = 0.22;
+    private const double FallGravityPxPerSec2 = 1650.0;
+    private const double MaxFallDurationSeconds = 5.0;
+    private const double PopSoundCooldownSeconds = 0.06;
+
+    private const double WobbleStiffness = 1462.0;
+    private const double WobbleDamping = 8.4;
+    private const double ImpactWobbleVelocityDegPerSec = 760.0;
+    private const double MaxWobbleAngleDeg = 28.0;
+    private const double WobbleSubStepSeconds = 1.0 / 120.0;
 
     private sealed class FlyingArrow
     {
@@ -33,26 +40,55 @@ public sealed class ArrowEngine : IDisposable
     private sealed class StuckArrow
     {
         public required ArrowWindow Window { get; init; }
+        public required IProjectileVisual Projectile { get; init; }
         public required RotateTransform Rotate { get; init; }
+        public required WindowAnchor Anchor { get; init; }
         public required double BaseAngleDeg { get; init; }
+        public double TipX { get; set; }
+        public double TipY { get; set; }
         public double Age { get; set; }
+        public double WobbleAngle { get; set; }
+        public double WobbleVelocity { get; set; }
         public bool WobbleSettled { get; set; }
         public bool BurstFinished { get; set; }
-        public bool ForceFade { get; set; }
-        public double FadeAge { get; set; }
-        public double LastOpacity { get; set; } = 1.0;
+        public bool IsHidden { get; set; }
+    }
+
+    private sealed class FallingArrow
+    {
+        public required ArrowWindow Window { get; init; }
+        public required RotateTransform Rotate { get; init; }
+        public double X { get; set; }
+        public double Y { get; set; }
+        public double Vx { get; set; }
+        public double Vy { get; set; }
+        public double AngleDeg { get; set; }
+        public double AngularVelocityDeg { get; set; }
+        public double Elapsed { get; set; }
     }
 
     private readonly Stack<ArrowWindow> _pool = new();
     private readonly List<FlyingArrow> _flying = [];
     private readonly List<StuckArrow> _stuck = [];
+    private readonly List<FallingArrow> _falling = [];
+    private readonly WindowTracker _windowTracker = new();
+    private readonly Random _rng = new();
+
+    private double _popSoundCooldown;
     private bool _isUpdating;
     private bool _disposed;
 
+    public bool StickToWindows { get; private set; } = true;
+    public int MaxStuckArrows { get; private set; } = 20;
+    public double StickHoldSeconds { get; set; } = 30.0; // <= 0 means Forever
+
     public event Action? OnArrowStick;
+    public event Action? OnArrowPop;
 
     public int FlyingCount => _flying.Count;
     public int StuckCount => _stuck.Count;
+    public int FallingCount => _falling.Count;
+    public bool HasPooledWindow => _pool.Count > 0;
 
     public static BallisticShot ComputeBallisticShot(Point startPx, Point targetPx)
     {
@@ -79,6 +115,85 @@ public sealed class ArrowEngine : IDisposable
         return 20.0 * Math.Exp(-4.2 * stuckAge) * Math.Sin(38.0 * stuckAge);
     }
 
+    public static double ComputeWobbleImpulseDegPerSec(double baseAngleDeg, double dvX, double dvY)
+    {
+        double rad = baseAngleDeg * Math.PI / 180.0;
+        double dvPerp = -dvX * Math.Sin(rad) + dvY * Math.Cos(rad);
+        return Math.Clamp(dvPerp * 0.38, -360.0, 360.0);
+    }
+
+    public static void StepWobbleSpring(
+        ref double angleDeg,
+        ref double velDegPerSec,
+        double dt,
+        out bool settled)
+    {
+        double remaining = Math.Max(0.0, dt);
+        while (remaining > 0.0)
+        {
+            double step = Math.Min(remaining, WobbleSubStepSeconds);
+            double accel = -WobbleStiffness * angleDeg - WobbleDamping * velDegPerSec;
+            velDegPerSec += accel * step;
+            angleDeg += velDegPerSec * step;
+
+            if (angleDeg > MaxWobbleAngleDeg)
+            {
+                angleDeg = MaxWobbleAngleDeg;
+                if (velDegPerSec > 0.0) velDegPerSec *= -0.25;
+            }
+            else if (angleDeg < -MaxWobbleAngleDeg)
+            {
+                angleDeg = -MaxWobbleAngleDeg;
+                if (velDegPerSec < 0.0) velDegPerSec *= -0.25;
+            }
+
+            remaining -= step;
+        }
+
+        if (Math.Abs(angleDeg) < 0.04 && Math.Abs(velDegPerSec) < 0.5)
+        {
+            angleDeg = 0.0;
+            velDegPerSec = 0.0;
+            settled = true;
+        }
+        else
+        {
+            settled = false;
+        }
+    }
+
+    public void SetStickToWindows(bool enabled)
+    {
+        StickToWindows = enabled;
+        if (enabled || _disposed)
+        {
+            return;
+        }
+
+        for (int i = 0; i < _stuck.Count; i++)
+        {
+            var stuck = _stuck[i];
+            stuck.Anchor.DetachToScreen(stuck.TipX, stuck.TipY);
+            if (stuck.IsHidden)
+            {
+                stuck.IsHidden = false;
+                stuck.Window.SetVisualVisible(true);
+                stuck.Window.MoveTipToScreenPx(stuck.TipX, stuck.TipY);
+            }
+        }
+    }
+
+    public void SetMaxStuckArrows(int max)
+    {
+        MaxStuckArrows = Math.Max(1, max);
+        if (_disposed)
+        {
+            return;
+        }
+
+        EnforceMaxStuckLimit();
+    }
+
     public void SpawnArrow(Point startPx, Point targetPx, IProjectileVisual projectile)
     {
         if (_disposed)
@@ -100,7 +215,7 @@ public sealed class ArrowEngine : IDisposable
             window.AttachProjectile(projectile, rotate);
             window.Opacity = 1.0;
             window.MoveTipToScreenPx(startPx.X, startPx.Y);
-            window.Visibility = Visibility.Visible;
+            window.SetVisualVisible(true);
             // Move a second time once visible on the target monitor so DPI-adjusted dimensions are exact.
             window.MoveTipToScreenPx(startPx.X, startPx.Y);
         }
@@ -138,6 +253,29 @@ public sealed class ArrowEngine : IDisposable
         _isUpdating = true;
         try
         {
+            if (_popSoundCooldown > 0.0)
+            {
+                _popSoundCooldown = Math.Max(0.0, _popSoundCooldown - dt);
+            }
+
+            bool needSnapshot = _stuck.Count > 0;
+            if (!needSnapshot && StickToWindows)
+            {
+                for (int i = 0; i < _flying.Count; i++)
+                {
+                    if (_flying[i].Elapsed + dt >= _flying[i].Shot.Duration)
+                    {
+                        needSnapshot = true;
+                        break;
+                    }
+                }
+            }
+
+            if (needSnapshot)
+            {
+                _windowTracker.CaptureSnapshot();
+            }
+
             // 1. Update flying arrows
             for (int i = _flying.Count - 1; i >= 0; i--)
             {
@@ -158,13 +296,29 @@ public sealed class ArrowEngine : IDisposable
                     double impactVy = arrow.Shot.Vy + arrow.Shot.Gravity * impactT;
                     double impactAngleDeg = Math.Atan2(impactVy, impactVx) * 180.0 / Math.PI;
 
+                    var anchor = _windowTracker.CreateAnchorAtPoint(arrow.Shot.Target, StickToWindows);
+
                     arrow.Projectile.SetEmbedded(true);
                     arrow.Rotate.Angle = impactAngleDeg;
                     arrow.Window.MoveTipToScreenPx(arrow.Shot.Target.X, arrow.Shot.Target.Y);
                     arrow.Window.ShowScreenCrack(impactAngleDeg);
                     arrow.Window.ShowImpactBurst(impactAngleDeg);
 
-                    AddStuckArrow(arrow.Window, arrow.Rotate, impactAngleDeg);
+                    _stuck.Add(new StuckArrow
+                    {
+                        Window = arrow.Window,
+                        Projectile = arrow.Projectile,
+                        Rotate = arrow.Rotate,
+                        Anchor = anchor,
+                        BaseAngleDeg = impactAngleDeg,
+                        TipX = arrow.Shot.Target.X,
+                        TipY = arrow.Shot.Target.Y,
+                        WobbleAngle = 0.0,
+                        WobbleVelocity = ImpactWobbleVelocityDegPerSec,
+                        WobbleSettled = false
+                    });
+
+                    EnforceMaxStuckLimit();
                     OnArrowStick?.Invoke();
                     continue;
                 }
@@ -178,7 +332,7 @@ public sealed class ArrowEngine : IDisposable
                 arrow.Window.MoveTipToScreenPx(x, y);
             }
 
-            // 2. Update stuck arrows (burst -> lively wobble -> idle hold -> fade)
+            // 2. Update stuck arrows (burst -> anchor tracking / occlusion -> spring wobble -> expiry)
             for (int i = _stuck.Count - 1; i >= 0; i--)
             {
                 if (i >= _stuck.Count)
@@ -202,40 +356,91 @@ public sealed class ArrowEngine : IDisposable
                     }
                 }
 
+                var eval = _windowTracker.EvaluateAnchor(stuck.Anchor, dt);
+                if (eval.Status is AnchorStatus.Lost or AnchorStatus.ShakenLoose)
+                {
+                    _stuck.RemoveAt(i);
+                    double extraVx = eval.Status == AnchorStatus.ShakenLoose ? eval.Vx : 0.0;
+                    double extraVy = eval.Status == AnchorStatus.ShakenLoose ? eval.Vy : 0.0;
+                    PopLooseOrRecycle(stuck, extraVx, extraVy, playSound: true);
+                    continue;
+                }
+
+                if (eval.IsOccluded != stuck.IsHidden)
+                {
+                    stuck.IsHidden = eval.IsOccluded;
+                    stuck.Window.SetVisualVisible(!eval.IsOccluded);
+                    if (!eval.IsOccluded)
+                    {
+                        stuck.Window.MoveTipToScreenPx(eval.TipX, eval.TipY);
+                    }
+                }
+
+                stuck.TipX = eval.TipX;
+                stuck.TipY = eval.TipY;
+
+                if (eval.Moved && !stuck.IsHidden)
+                {
+                    stuck.Window.MoveTipToScreenPx(eval.TipX, eval.TipY);
+                }
+
+                if (eval.DvX != 0.0 || eval.DvY != 0.0)
+                {
+                    double kick = ComputeWobbleImpulseDegPerSec(stuck.BaseAngleDeg, eval.DvX, eval.DvY);
+                    if (Math.Abs(kick) > 1.0)
+                    {
+                        stuck.WobbleVelocity += kick;
+                        stuck.WobbleSettled = false;
+                    }
+                }
+
                 if (!stuck.WobbleSettled)
                 {
-                    if (stuck.Age < WobbleDurationSeconds)
+                    double angle = stuck.WobbleAngle;
+                    double vel = stuck.WobbleVelocity;
+                    StepWobbleSpring(ref angle, ref vel, dt, out bool settled);
+                    stuck.WobbleAngle = angle;
+                    stuck.WobbleVelocity = vel;
+                    stuck.WobbleSettled = settled;
+                    stuck.Rotate.Angle = stuck.BaseAngleDeg + stuck.WobbleAngle;
+                }
+
+                // Timed expiry counts normally even while hidden behind another window.
+                if (StickHoldSeconds > 0.0 && stuck.Age >= StickHoldSeconds)
+                {
+                    _stuck.RemoveAt(i);
+                    PopLooseOrRecycle(stuck, 0.0, 0.0, playSound: true);
+                }
+            }
+
+            // 3. Update falling arrows
+            if (_falling.Count > 0)
+            {
+                double virtualBottom = NativeMethods.GetVirtualScreenRectPx().Bottom + 120;
+                for (int i = _falling.Count - 1; i >= 0; i--)
+                {
+                    if (i >= _falling.Count)
                     {
-                        stuck.Rotate.Angle = stuck.BaseAngleDeg + ComputeWobbleAngleDeg(stuck.Age);
+                        continue;
+                    }
+
+                    var fall = _falling[i];
+                    fall.Elapsed += dt;
+                    fall.Vy += FallGravityPxPerSec2 * dt;
+                    fall.X += fall.Vx * dt;
+                    fall.Y += fall.Vy * dt;
+                    fall.AngleDeg += fall.AngularVelocityDeg * dt;
+
+                    if (fall.Y > virtualBottom || fall.Elapsed > MaxFallDurationSeconds)
+                    {
+                        _falling.RemoveAt(i);
+                        ReleaseWindow(fall.Window);
                     }
                     else
                     {
-                        stuck.Rotate.Angle = stuck.BaseAngleDeg;
-                        stuck.WobbleSettled = true;
+                        fall.Rotate.Angle = fall.AngleDeg;
+                        fall.Window.MoveTipToScreenPx(fall.X, fall.Y);
                     }
-                }
-
-                double opacity = 1.0;
-                if (stuck.ForceFade)
-                {
-                    stuck.FadeAge += dt;
-                    double fastFade = Math.Min(0.45, FadeDurationSeconds);
-                    opacity = 1.0 - (stuck.FadeAge / fastFade);
-                }
-                else if (stuck.Age > StickHoldSeconds)
-                {
-                    opacity = 1.0 - ((stuck.Age - StickHoldSeconds) / FadeDurationSeconds);
-                }
-
-                if (opacity <= 0.0)
-                {
-                    _stuck.RemoveAt(i);
-                    ReleaseWindow(stuck.Window);
-                }
-                else if (Math.Abs(opacity - stuck.LastOpacity) > 0.005)
-                {
-                    stuck.LastOpacity = opacity;
-                    stuck.Window.Opacity = opacity;
                 }
             }
         }
@@ -245,46 +450,101 @@ public sealed class ArrowEngine : IDisposable
         }
     }
 
-    public void ClearAll()
+    public void DropAllArrows()
     {
-        foreach (var arrow in _flying)
+        while (_flying.Count > 0)
         {
+            int last = _flying.Count - 1;
+            var arrow = _flying[last];
+            _flying.RemoveAt(last);
             ReleaseWindow(arrow.Window);
         }
-        _flying.Clear();
 
-        foreach (var stuck in _stuck)
+        while (_stuck.Count > 0)
         {
-            ReleaseWindow(stuck.Window);
+            int last = _stuck.Count - 1;
+            var stuck = _stuck[last];
+            _stuck.RemoveAt(last);
+            PopLooseOrRecycle(stuck, 0.0, 0.0, playSound: true);
         }
-        _stuck.Clear();
     }
 
-    private void AddStuckArrow(ArrowWindow window, RotateTransform rotate, double baseAngleDeg)
+    public void ClearAll()
     {
-        _stuck.Add(new StuckArrow
+        while (_flying.Count > 0)
         {
-            Window = window,
-            Rotate = rotate,
-            BaseAngleDeg = baseAngleDeg
+            int last = _flying.Count - 1;
+            var arrow = _flying[last];
+            _flying.RemoveAt(last);
+            ReleaseWindow(arrow.Window);
+        }
+
+        while (_stuck.Count > 0)
+        {
+            int last = _stuck.Count - 1;
+            var stuck = _stuck[last];
+            _stuck.RemoveAt(last);
+            ReleaseWindow(stuck.Window);
+        }
+
+        while (_falling.Count > 0)
+        {
+            int last = _falling.Count - 1;
+            var fall = _falling[last];
+            _falling.RemoveAt(last);
+            ReleaseWindow(fall.Window);
+        }
+    }
+
+    private void EnforceMaxStuckLimit()
+    {
+        while (_stuck.Count > MaxStuckArrows)
+        {
+            var oldest = _stuck[0];
+            _stuck.RemoveAt(0);
+            PopLooseOrRecycle(oldest, 0.0, 0.0, playSound: true);
+        }
+    }
+
+    private void PopLooseOrRecycle(StuckArrow stuck, double extraVx, double extraVy, bool playSound)
+    {
+        if (stuck.IsHidden)
+        {
+            ReleaseWindow(stuck.Window);
+            return;
+        }
+
+        stuck.Window.HideScreenCrack();
+        stuck.Window.HideImpactBurst();
+        stuck.Projectile.SetEmbedded(false);
+        stuck.Window.Opacity = 1.0;
+
+        double backRad = (stuck.BaseAngleDeg + 180.0) * Math.PI / 180.0;
+        double popSpeed = 75.0 + _rng.NextDouble() * 65.0;
+        double driftX = (_rng.NextDouble() * 90.0) - 45.0;
+        double hopY = -(95.0 + _rng.NextDouble() * 75.0);
+
+        double vx = Math.Cos(backRad) * popSpeed + driftX + Math.Clamp(extraVx * 0.35, -450.0, 450.0);
+        double vy = Math.Sin(backRad) * popSpeed + hopY + Math.Clamp(extraVy * 0.35, -350.0, 250.0);
+        double spinMag = 140.0 + _rng.NextDouble() * 140.0;
+        double spinSign = _rng.Next(2) == 0 ? -1.0 : 1.0;
+
+        _falling.Add(new FallingArrow
+        {
+            Window = stuck.Window,
+            Rotate = stuck.Rotate,
+            X = stuck.TipX,
+            Y = stuck.TipY,
+            Vx = vx,
+            Vy = vy,
+            AngleDeg = stuck.BaseAngleDeg + stuck.WobbleAngle,
+            AngularVelocityDeg = spinMag * spinSign
         });
 
-        int activeCount = _stuck.Count(s => !s.ForceFade);
-        if (activeCount > MaxStuckArrows)
+        if (playSound && _popSoundCooldown <= 0.0)
         {
-            foreach (var old in _stuck)
-            {
-                if (!old.ForceFade)
-                {
-                    old.ForceFade = true;
-                    old.FadeAge = 0.0;
-                    activeCount--;
-                    if (activeCount <= MaxStuckArrows)
-                    {
-                        break;
-                    }
-                }
-            }
+            _popSoundCooldown = PopSoundCooldownSeconds;
+            OnArrowPop?.Invoke();
         }
     }
 

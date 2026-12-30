@@ -8,7 +8,8 @@ public sealed class SoundEffects : IDisposable
     public enum SoundKind
     {
         BowRelease,
-        ArrowStick
+        ArrowStick,
+        ArrowPop
     }
 
     private const int SampleRate = 44100;
@@ -18,11 +19,14 @@ public sealed class SoundEffects : IDisposable
     private readonly string _soundsDir;
     private readonly string _bowReleasePath;
     private readonly string _arrowStickPath;
+    private readonly string _arrowPopPath;
 
     private MediaPlayer[]? _bowPlayers;
     private MediaPlayer[]? _stickPlayers;
+    private MediaPlayer[]? _popPlayers;
     private int _bowIndex;
     private int _stickIndex;
+    private int _popIndex;
     private bool _filesReady;
     private bool _disposed;
 
@@ -37,6 +41,7 @@ public sealed class SoundEffects : IDisposable
 
         _bowReleasePath = Path.Combine(_soundsDir, "bow_release.wav");
         _arrowStickPath = Path.Combine(_soundsDir, "arrow_stick.wav");
+        _arrowPopPath = Path.Combine(_soundsDir, "arrow_pop.wav");
 
         EnsureFilesExist();
     }
@@ -61,6 +66,16 @@ public sealed class SoundEffects : IDisposable
         PlayFromPool(ref _stickPlayers, ref _stickIndex, _arrowStickPath);
     }
 
+    public void PlayArrowPop()
+    {
+        if (!Enabled || _disposed)
+        {
+            return;
+        }
+
+        PlayFromPool(ref _popPlayers, ref _popIndex, _arrowPopPath);
+    }
+
     private void EnsureFilesExist()
     {
         try
@@ -75,6 +90,11 @@ public sealed class SoundEffects : IDisposable
             if (!File.Exists(_arrowStickPath))
             {
                 File.WriteAllBytes(_arrowStickPath, SynthesizeWavBytes(SoundKind.ArrowStick));
+            }
+
+            if (!File.Exists(_arrowPopPath))
+            {
+                File.WriteAllBytes(_arrowPopPath, SynthesizeWavBytes(SoundKind.ArrowPop));
             }
 
             _filesReady = true;
@@ -130,6 +150,7 @@ public sealed class SoundEffects : IDisposable
         {
             SoundKind.BowRelease => GenerateBowReleaseSamples(),
             SoundKind.ArrowStick => GenerateArrowStickSamples(),
+            SoundKind.ArrowPop => GenerateArrowPopSamples(),
             _ => GenerateArrowStickSamples()
         };
 
@@ -208,6 +229,39 @@ public sealed class SoundEffects : IDisposable
         return samples;
     }
 
+    private static short[] GenerateArrowPopSamples()
+    {
+        const double durationSec = 0.085;
+        int count = (int)(SampleRate * durationSec);
+        var samples = new short[count];
+        var rng = new Random(4242);
+
+        double phasePop = 0.0;
+        double phaseHarmonic = 0.0;
+
+        for (int i = 0; i < count; i++)
+        {
+            double t = (double)i / SampleRate;
+            double attack = Math.Min(1.0, t / 0.003);
+
+            // Playful rising woody pop chirp.
+            double fPop = 215.0 + 330.0 * (1.0 - Math.Exp(-t * 48.0));
+            double fHarm = 640.0 + 90.0 * (1.0 - Math.Exp(-t * 35.0));
+
+            phasePop += 2.0 * Math.PI * fPop / SampleRate;
+            phaseHarmonic += 2.0 * Math.PI * fHarm / SampleRate;
+
+            double popBody = Math.Sin(phasePop) * Math.Exp(-t * 44.0) * 0.72;
+            double woodHarm = Math.Sin(phaseHarmonic) * Math.Exp(-t * 78.0) * 0.28;
+            double click = (rng.NextDouble() * 2.0 - 1.0) * Math.Exp(-t * 260.0) * 0.16;
+
+            double value = (popBody + woodHarm + click) * attack * 0.86;
+            samples[i] = ToInt16(value);
+        }
+
+        return samples;
+    }
+
     private static short ToInt16(double normalized)
     {
         double clamped = Math.Clamp(normalized, -1.0, 1.0);
@@ -258,8 +312,10 @@ public sealed class SoundEffects : IDisposable
         _disposed = true;
         ClosePool(_bowPlayers);
         ClosePool(_stickPlayers);
+        ClosePool(_popPlayers);
         _bowPlayers = null;
         _stickPlayers = null;
+        _popPlayers = null;
     }
 
     private static void ClosePool(MediaPlayer[]? pool)

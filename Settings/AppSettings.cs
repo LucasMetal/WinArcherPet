@@ -11,6 +11,9 @@ public sealed class AppSettings
     public bool SoundEnabled { get; set; } = false;
     public string Frequency { get; set; } = "Normal";
     public string SizePreset { get; set; } = "Medium";
+    public bool StickToWindows { get; set; } = true;
+    public int ArrowLifetimeSeconds { get; set; } = 30;
+    public int MaxStuckArrows { get; set; } = 20;
     public double? WindowLeft { get; set; }
     public double? WindowTop { get; set; }
 
@@ -77,6 +80,16 @@ public sealed class AppSettings
         if (SizePreset is not ("Small" or "Medium" or "Large"))
         {
             SizePreset = "Medium";
+        }
+
+        if (ArrowLifetimeSeconds is not (0 or 10 or 30 or 60))
+        {
+            ArrowLifetimeSeconds = 30;
+        }
+
+        if (MaxStuckArrows is not (10 or 20 or 30))
+        {
+            MaxStuckArrows = 20;
         }
     }
 

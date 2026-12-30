@@ -15,16 +15,23 @@ public sealed class TrayIconManager : IDisposable
     private readonly ToolStripMenuItem _shootOnClickItem;
     private readonly ToolStripMenuItem _randomShootingItem;
     private readonly ToolStripMenuItem _soundItem;
+    private readonly ToolStripMenuItem _stickToWindowsItem;
     private readonly Dictionary<string, ToolStripMenuItem> _frequencyItems = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, ToolStripMenuItem> _sizeItems = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, ToolStripMenuItem> _characterItems = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<int, ToolStripMenuItem> _lifetimeItems = new();
+    private readonly Dictionary<int, ToolStripMenuItem> _maxStuckItems = new();
     private bool _disposed;
+
+    public bool IsMenuOpen { get; private set; }
 
     public TrayIconManager(MenuCallbacks callbacks, IReadOnlyList<CharacterDescriptor> characters)
     {
         _icon = CreateArrowTrayIcon();
 
         var menu = new ContextMenuStrip();
+        menu.Opened += (_, _) => IsMenuOpen = true;
+        menu.Closed += (_, _) => IsMenuOpen = false;
 
         _pauseItem = new ToolStripMenuItem("Pause");
         _pauseItem.Click += (_, _) => callbacks.TogglePause();
@@ -77,11 +84,43 @@ public sealed class TrayIconManager : IDisposable
         }
         menu.Items.Add(charMenu);
 
-        menu.Items.Add(new ToolStripSeparator());
+        var arrowsMenu = new ToolStripMenuItem("Arrows");
+
+        _stickToWindowsItem = new ToolStripMenuItem("Stick to Windows");
+        _stickToWindowsItem.Click += (_, _) => callbacks.ToggleStickToWindows();
+        arrowsMenu.DropDownItems.Add(_stickToWindowsItem);
+
+        var lifetimeMenu = new ToolStripMenuItem("Lifetime");
+        foreach (var (label, seconds) in new[] { ("10s", 10), ("30s", 30), ("60s", 60), ("Forever", 0) })
+        {
+            int captured = seconds;
+            var item = new ToolStripMenuItem(label);
+            item.Click += (_, _) => callbacks.SetArrowLifetimeSeconds(captured);
+            lifetimeMenu.DropDownItems.Add(item);
+            _lifetimeItems[seconds] = item;
+        }
+        arrowsMenu.DropDownItems.Add(lifetimeMenu);
+
+        var maxStuckMenu = new ToolStripMenuItem("Max Stuck");
+        foreach (int maxCount in new[] { 10, 20, 30 })
+        {
+            int captured = maxCount;
+            var item = new ToolStripMenuItem(maxCount.ToString());
+            item.Click += (_, _) => callbacks.SetMaxStuckArrows(captured);
+            maxStuckMenu.DropDownItems.Add(item);
+            _maxStuckItems[maxCount] = item;
+        }
+        arrowsMenu.DropDownItems.Add(maxStuckMenu);
+
+        arrowsMenu.DropDownItems.Add(new ToolStripSeparator());
 
         var clearItem = new ToolStripMenuItem("Clear Arrows");
         clearItem.Click += (_, _) => callbacks.ClearArrows();
-        menu.Items.Add(clearItem);
+        arrowsMenu.DropDownItems.Add(clearItem);
+
+        menu.Items.Add(arrowsMenu);
+
+        menu.Items.Add(new ToolStripSeparator());
 
         var resetItem = new ToolStripMenuItem("Reset Position");
         resetItem.Click += (_, _) => callbacks.ResetPosition();
@@ -129,6 +168,18 @@ public sealed class TrayIconManager : IDisposable
         foreach (var (key, item) in _characterItems)
         {
             item.Checked = string.Equals(key, state.CharacterId, StringComparison.OrdinalIgnoreCase);
+        }
+
+        _stickToWindowsItem.Checked = state.StickToWindows;
+
+        foreach (var (seconds, item) in _lifetimeItems)
+        {
+            item.Checked = seconds == state.ArrowLifetimeSeconds;
+        }
+
+        foreach (var (maxCount, item) in _maxStuckItems)
+        {
+            item.Checked = maxCount == state.MaxStuckArrows;
         }
 
         _notifyIcon.Text = state.IsPaused ? "WinArcherPet (Paused)" : "WinArcherPet";

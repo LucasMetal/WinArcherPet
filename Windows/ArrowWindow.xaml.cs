@@ -128,7 +128,12 @@ public partial class ArrowWindow : Window
 
         int leftPx = (int)Math.Round(tipX - rect.Width * 0.5);
         int topPx = (int)Math.Round(tipY - rect.Height * 0.5);
-        NativeMethods.MoveWindowTopmostPx(this, leftPx, topPx);
+        NativeMethods.MoveWindowNoZOrderPx(this, leftPx, topPx);
+    }
+
+    public void SetVisualVisible(bool visible)
+    {
+        RootCanvas.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
     }
 
     public void ShowScreenCrack(double impactAngleDeg)
@@ -293,7 +298,7 @@ public partial class ArrowWindow : Window
         HideScreenCrack();
         HideImpactBurst();
         Opacity = 1.0;
-        Visibility = Visibility.Hidden;
+        SetVisualVisible(false);
     }
 
     private static SolidColorBrush CreateFrozenBrush(string hex, byte alpha = 255)

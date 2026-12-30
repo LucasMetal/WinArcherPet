@@ -9,7 +9,13 @@ public static class NativeMethods
     public const int GWL_EXSTYLE = -20;
     public const int WS_EX_TRANSPARENT = 0x00000020;
     public const int WS_EX_TOOLWINDOW = 0x00000080;
+    public const long WS_EX_LAYERED = 0x00080000L;
     public const int WS_EX_NOACTIVATE = 0x08000000;
+
+    public const uint GW_HWNDNEXT = 2u;
+    public const int DWMWA_EXTENDED_FRAME_BOUNDS = 9;
+    public const int DWMWA_CLOAKED = 14;
+    public const uint LWA_ALPHA = 0x00000002u;
 
     public const int WH_MOUSE_LL = 14;
     public const int WM_LBUTTONDOWN = 0x0201;
@@ -20,6 +26,7 @@ public static class NativeMethods
     public const int SM_CYVIRTUALSCREEN = 79;
 
     public const uint SWP_NOSIZE = 0x0001;
+    public const uint SWP_NOZORDER = 0x0004;
     public const uint SWP_NOACTIVATE = 0x0010;
     public const uint SWP_NOOWNERZORDER = 0x0200;
 
@@ -108,6 +115,43 @@ public static class NativeMethods
     [return: MarshalAs(UnmanagedType.Bool)]
     public static extern bool DestroyIcon(IntPtr hIcon);
 
+    [DllImport("user32.dll")]
+    public static extern IntPtr GetTopWindow(IntPtr hWnd);
+
+    [DllImport("user32.dll")]
+    public static extern IntPtr GetWindow(IntPtr hWnd, uint uCmd);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool IsWindow(IntPtr hWnd);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool IsWindowVisible(IntPtr hWnd);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool IsIconic(IntPtr hWnd);
+
+    [DllImport("user32.dll")]
+    public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint lpdwProcessId);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    public static extern int GetClassName(IntPtr hWnd, [Out] char[] lpClassName, int nMaxCount);
+
+    [DllImport("user32.dll")]
+    public static extern uint GetDpiForWindow(IntPtr hwnd);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool GetLayeredWindowAttributes(IntPtr hwnd, out uint pcrKey, out byte pbAlpha, out uint pdwFlags);
+
+    [DllImport("dwmapi.dll")]
+    public static extern int DwmGetWindowAttribute(IntPtr hwnd, int dwAttribute, out int pvAttribute, int cbAttribute);
+
+    [DllImport("dwmapi.dll")]
+    public static extern int DwmGetWindowAttribute(IntPtr hwnd, int dwAttribute, out RECT pvAttribute, int cbAttribute);
+
     public static IntPtr GetWindowLongPtr(IntPtr hWnd, int nIndex)
     {
         return IntPtr.Size == 8
@@ -178,6 +222,24 @@ public static class NativeMethods
             SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
     }
 
+    public static void MoveWindowNoZOrderPx(Window window, int leftPx, int topPx)
+    {
+        IntPtr hwnd = new WindowInteropHelper(window).Handle;
+        if (hwnd == IntPtr.Zero)
+        {
+            return;
+        }
+
+        SetWindowPos(
+            hwnd,
+            IntPtr.Zero,
+            leftPx,
+            topPx,
+            0,
+            0,
+            SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
+    }
+
     public static RECT GetVirtualScreenRectPx()
     {
         int left = GetSystemMetrics(SM_XVIRTUALSCREEN);
@@ -204,5 +266,72 @@ public static class NativeMethods
         {
             return false;
         }
+    }
+
+    public static bool IsWindowCloaked(IntPtr hwnd)
+    {
+        try
+        {
+            return DwmGetWindowAttribute(hwnd, DWMWA_CLOAKED, out int cloaked, sizeof(int)) == 0 && cloaked != 0;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    public static bool TryGetVisibleWindowRect(IntPtr hwnd, out RECT rect)
+    {
+        try
+        {
+            if (DwmGetWindowAttribute(hwnd, DWMWA_EXTENDED_FRAME_BOUNDS, out rect, Marshal.SizeOf<RECT>()) == 0 &&
+                rect.Width > 0 && rect.Height > 0)
+            {
+                return true;
+            }
+        }
+        catch
+        {
+            // Fall back to GetWindowRect.
+        }
+
+        if (GetWindowRect(hwnd, out rect))
+        {
+            return rect.Width > 0 && rect.Height > 0;
+        }
+
+        rect = default;
+        return false;
+    }
+
+    public static string GetWindowClassName(IntPtr hwnd, char[] buffer)
+    {
+        int len = GetClassName(hwnd, buffer, buffer.Length);
+        return len > 0 ? new string(buffer, 0, len) : string.Empty;
+    }
+
+    public static uint SafeGetDpiForWindow(IntPtr hwnd)
+    {
+        try
+        {
+            uint dpi = GetDpiForWindow(hwnd);
+            return dpi > 0 ? dpi : 96u;
+        }
+        catch
+        {
+            return 96u;
+        }
+    }
+
+    public static bool IsTransparentZeroAlphaLayered(IntPtr hwnd, long exStyle)
+    {
+        if ((exStyle & WS_EX_LAYERED) == 0)
+        {
+            return false;
+        }
+
+        return GetLayeredWindowAttributes(hwnd, out _, out byte alpha, out uint flags) &&
+               (flags & LWA_ALPHA) != 0 &&
+               alpha == 0;
     }
 }

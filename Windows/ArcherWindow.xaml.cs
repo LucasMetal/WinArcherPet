@@ -15,6 +15,9 @@ public sealed class MenuCallbacks
     public required Action<string> SetFrequency { get; init; }
     public required Action<string> SetSizePreset { get; init; }
     public required Action<string> SetCharacter { get; init; }
+    public required Action ToggleStickToWindows { get; init; }
+    public required Action<int> SetArrowLifetimeSeconds { get; init; }
+    public required Action<int> SetMaxStuckArrows { get; init; }
     public required Action ClearArrows { get; init; }
     public required Action ResetPosition { get; init; }
     public required Action ExitApp { get; init; }
@@ -27,7 +30,10 @@ public sealed record MenuStateSnapshot(
     bool SoundEnabled,
     string Frequency,
     string SizePreset,
-    string CharacterId);
+    string CharacterId,
+    bool StickToWindows,
+    int ArrowLifetimeSeconds,
+    int MaxStuckArrows);
 
 public partial class ArcherWindow : Window
 {
@@ -39,11 +45,15 @@ public partial class ArcherWindow : Window
     private MenuItem? _shootOnClickItem;
     private MenuItem? _randomShootingItem;
     private MenuItem? _soundItem;
+    private MenuItem? _stickToWindowsItem;
     private readonly Dictionary<string, MenuItem> _frequencyItems = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, MenuItem> _sizeItems = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, MenuItem> _characterItems = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<int, MenuItem> _lifetimeItems = new();
+    private readonly Dictionary<int, MenuItem> _maxStuckItems = new();
 
     public bool IsDragging { get; private set; }
+    public bool IsContextMenuOpen => _contextMenu?.IsOpen == true;
     public event Action<double, double>? PositionChanged;
 
     public ICharacterVisual? CurrentCharacter => _character;
@@ -103,6 +113,21 @@ public partial class ArcherWindow : Window
         foreach (var (key, item) in _characterItems)
         {
             item.IsChecked = string.Equals(key, state.CharacterId, StringComparison.OrdinalIgnoreCase);
+        }
+
+        if (_stickToWindowsItem is not null)
+        {
+            _stickToWindowsItem.IsChecked = state.StickToWindows;
+        }
+
+        foreach (var (seconds, item) in _lifetimeItems)
+        {
+            item.IsChecked = seconds == state.ArrowLifetimeSeconds;
+        }
+
+        foreach (var (maxCount, item) in _maxStuckItems)
+        {
+            item.IsChecked = maxCount == state.MaxStuckArrows;
         }
     }
 
@@ -312,11 +337,45 @@ public partial class ArcherWindow : Window
         }
         menu.Items.Add(charMenu);
 
-        menu.Items.Add(new Separator());
+        var arrowsMenu = new MenuItem { Header = "Arrows" };
+
+        _stickToWindowsItem = new MenuItem { Header = "Stick to Windows", IsCheckable = true };
+        _stickToWindowsItem.Click += (_, _) => callbacks.ToggleStickToWindows();
+        arrowsMenu.Items.Add(_stickToWindowsItem);
+
+        var lifetimeMenu = new MenuItem { Header = "Lifetime" };
+        _lifetimeItems.Clear();
+        foreach (var (label, seconds) in new[] { ("10s", 10), ("30s", 30), ("60s", 60), ("Forever", 0) })
+        {
+            int captured = seconds;
+            var item = new MenuItem { Header = label, IsCheckable = true };
+            item.Click += (_, _) => callbacks.SetArrowLifetimeSeconds(captured);
+            lifetimeMenu.Items.Add(item);
+            _lifetimeItems[seconds] = item;
+        }
+        arrowsMenu.Items.Add(lifetimeMenu);
+
+        var maxStuckMenu = new MenuItem { Header = "Max Stuck" };
+        _maxStuckItems.Clear();
+        foreach (int maxCount in new[] { 10, 20, 30 })
+        {
+            int captured = maxCount;
+            var item = new MenuItem { Header = maxCount.ToString(), IsCheckable = true };
+            item.Click += (_, _) => callbacks.SetMaxStuckArrows(captured);
+            maxStuckMenu.Items.Add(item);
+            _maxStuckItems[maxCount] = item;
+        }
+        arrowsMenu.Items.Add(maxStuckMenu);
+
+        arrowsMenu.Items.Add(new Separator());
 
         var clearItem = new MenuItem { Header = "Clear Arrows" };
         clearItem.Click += (_, _) => callbacks.ClearArrows();
-        menu.Items.Add(clearItem);
+        arrowsMenu.Items.Add(clearItem);
+
+        menu.Items.Add(arrowsMenu);
+
+        menu.Items.Add(new Separator());
 
         var resetPosItem = new MenuItem { Header = "Reset Position" };
         resetPosItem.Click += (_, _) => callbacks.ResetPosition();
