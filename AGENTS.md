@@ -68,12 +68,19 @@ WinArcherPet uses a **two-tier transparent window model** operating in **Win32 p
 ## Build & Verification Commands
 Run from the repository root:
 
+- **Default to Debug Builds:** Always use `dotnet build` (`Debug` configuration) during normal feature work, refactoring, and quick local checks to keep iteration fast.
+- **When to Trigger a Release Publish Test:** Run `dotnet publish WinArcherPet/WinArcherPet.csproj -c Release -p:PublishProfile=Win64SingleFile` and verify the standalone `.exe` **before cutting a release**, or **whenever changes touch**:
+  - Asset loading, embedded resources, or file/directory path resolution (which can behave differently inside a single-file bundle).
+  - Timers, background threading, or animation loop pacing (where `Release` JIT optimizations can expose timing or race conditions).
+  - `.csproj` properties or NuGet package dependencies.
+- **Packaging Guardrails:** Keep `PublishTrimmed`, `PublishAot`, and `InvariantGlobalization` disabled on `WinArcherPet` (WPF/WinForms runtime reflection requires full metadata, and WPF `MultiBinding` throws `Cannot find non-neutral culture related to 'en-us'` when `InvariantGlobalization=true`), and keep `<IsPublishable>false</IsPublishable>` on `WinArcher.DocGen` so solution-level publish commands never bundle it.
+
 ```powershell
+# Debug build of the full solution (default during normal work; 0 warnings, 0 errors)
+dotnet build
+
 # Release build of the full solution (must finish with 0 warnings, 0 errors)
 dotnet build -c Release
-
-# Debug build of the full solution (must finish with 0 warnings, 0 errors)
-dotnet build
 
 # Headless self-test (must exit with code 0)
 .\WinArcherPet\bin\Release\net10.0-windows\WinArcherPet.exe --verify
@@ -81,8 +88,8 @@ dotnet build
 # Regenerate all README GIFs and PNGs into docs/media/
 dotnet run -c Release --project WinArcher.DocGen
 
-# Tiny single-file publish (requires .NET 10 Desktop Runtime on target PC)
-dotnet publish WinArcherPet -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -p:DebugType=None
+# Standalone single-file publish (self-contained, compressed, no separate runtime required)
+dotnet publish WinArcherPet/WinArcherPet.csproj -c Release -p:PublishProfile=Win64SingleFile
 ```
 
 ### Sandboxed Agent Builds

@@ -43,7 +43,7 @@ Macro comparison showing the golden 3-line spark burst and wobble frame on impac
 
 ## Requirements
 - Windows 10 or Windows 11
-- .NET 10 Windows Desktop Runtime (to run the built `.exe`)
+- Prebuilt release binaries are standalone single-file Windows executables requiring no separate `.NET 10 Desktop Runtime` installation.
 - .NET 10 SDK (only if building from source; zero external NuGet packages required)
 
 ## Building & Running

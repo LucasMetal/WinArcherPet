@@ -9,6 +9,7 @@
     <NoWarn>$(NoWarn);WFO0003</NoWarn>
     <AssemblyName>WinArcher.DocGen</AssemblyName>
     <RootNamespace>WinArcher.DocGen</RootNamespace>
+    <IsPublishable>false</IsPublishable>
   </PropertyGroup>
 
   <ItemGroup>

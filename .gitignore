@@ -5,6 +5,8 @@ obj/
 # Visual Studio / editor files
 .vs/
 *.user
+*.pubxml.user
+!**/Properties/PublishProfiles/*.pubxml
 *.suo
 *.userosscache
 *.sln.docstates
