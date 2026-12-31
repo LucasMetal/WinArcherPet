@@ -2,6 +2,7 @@
 - **Last updated:** 2026-12-31
 
 ## Current State
+- Drag inertia wobble is now clearly visible (stronger `ComputeWobbleImpulseDegPerSec` in [ArrowEngine.cs](Simulation/ArrowEngine.cs)), and `window-physics.gif` was regenerated with diagonal drags (commit `8039ea9`).
 - Fixed audio going silent after sleep/hibernation in [SoundEffects.cs](Audio/SoundEffects.cs) and [App.xaml.cs](App.xaml.cs) by resetting `MediaPlayer` pools on `Enabled` toggles, `MediaFailed` (throttled), `DisplaySettingsChanged`, and `PowerModeChanged` (suspend, resume, and 4s post-resume retry).
 - Fixed the display-wake re-entrancy crash in [ArrowEngine.cs](Simulation/ArrowEngine.cs) (committed as `c44ff1e`).
 - Implemented Tier 1 Windows object interaction:
