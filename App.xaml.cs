@@ -23,6 +23,7 @@ public partial class App : Application
     private const double ReloadDurationSeconds = 0.48;
     private const double ClickCooldownSeconds = 0.24;
     private const double BlinkDurationSeconds = 0.12;
+    private const long MenuCloseClickGraceMs = 200;
 
     private readonly Random _rng = new();
     private readonly Stopwatch _frameClock = new();
@@ -39,6 +40,8 @@ public partial class App : Application
 
     private bool _isPaused;
     private bool _isShuttingDown;
+    private volatile bool _isMenuOpenFlag;
+    private long _suppressClickUntilTick;
     private bool IsAnyOwnMenuOpen =>
         (_trayIcon?.IsMenuOpen == true) || (_archerWindow?.IsContextMenuOpen == true);
     private double _lastFrameSeconds;
@@ -84,14 +87,22 @@ public partial class App : Application
             return;
         }
 
+        if (e.Args.Any(a => string.Equals(a, "--debug-menu", StringComparison.OrdinalIgnoreCase)))
+        {
+            MenuDebugLog.Enabled = true;
+            MenuDebugLog.Init();
+        }
+
         _singleInstanceMutex = new Mutex(true, SingleInstanceMutexName, out _ownsMutex);
         if (!_ownsMutex)
         {
+            MenuDebugLog.Write("Another WinArcherPet instance is already running; exiting.");
             Shutdown(0);
             return;
         }
 
         _settings = AppSettings.Load();
+        MenuDebugLog.Write($"Startup settings: SoundEnabled={_settings.SoundEnabled}, StickToWindows={_settings.StickToWindows}, Lifetime={_settings.ArrowLifetimeSeconds}");
 
         _soundEffects = new SoundEffects
         {
@@ -140,6 +151,10 @@ public partial class App : Application
         var descriptors = CharacterRegistry.GetAll();
         _archerWindow.AttachMenu(callbacks, descriptors);
         _trayIcon = new TrayIconManager(callbacks, descriptors);
+        _archerWindow.MenuOpened += OnOwnMenuOpened;
+        _archerWindow.MenuClosed += OnOwnMenuClosed;
+        _trayIcon.MenuOpened += OnOwnMenuOpened;
+        _trayIcon.MenuClosed += OnOwnMenuClosed;
         SyncAllMenus();
 
         _archerWindow.Show();
@@ -156,6 +171,7 @@ public partial class App : Application
         }
 
         _mouseHook = new GlobalMouseHook(Dispatcher);
+        _mouseHook.ShouldSuppressClick = ShouldSuppressClickShot;
         _mouseHook.LeftClick += OnGlobalLeftClick;
         _mouseHook.Start();
 
@@ -244,6 +260,12 @@ public partial class App : Application
         double reloadProgress = 0.0;
         CharacterActivity activity = _boredActivity;
 
+        if (IsAnyOwnMenuOpen && _isDrawing)
+        {
+            _isDrawing = false;
+            _drawElapsed = 0.0;
+        }
+
         if (_isDrawing)
         {
             _drawElapsed += dt;
@@ -299,9 +321,42 @@ public partial class App : Application
             ReloadProgress: reloadProgress));
     }
 
+    // Shooting is currently paused while either own menu is open (including cancelling
+    // in-progress draws and suppressing menu clicks). Possible future change: allow
+    // random/background shooting to continue while a menu is open, since ArrowWindow now
+    // swallows WM_DPICHANGED during menu-open state so flying/falling arrows will not
+    // steal focus (only clicks on or dismissing the menu would still need suppression).
+    private void OnOwnMenuOpened()
+    {
+        _isMenuOpenFlag = true;
+        ArrowWindow.SuppressDpiChange = true;
+        if (_isDrawing)
+        {
+            _isDrawing = false;
+            _drawElapsed = 0.0;
+        }
+    }
+
+    private void OnOwnMenuClosed()
+    {
+        bool stillOpen = IsAnyOwnMenuOpen;
+        _isMenuOpenFlag = stillOpen;
+        ArrowWindow.SuppressDpiChange = stillOpen;
+        if (!stillOpen)
+        {
+            Volatile.Write(ref _suppressClickUntilTick, Environment.TickCount64 + MenuCloseClickGraceMs);
+        }
+    }
+
+    private bool ShouldSuppressClickShot(int screenX, int screenY)
+    {
+        return _isMenuOpenFlag ||
+               Environment.TickCount64 < Volatile.Read(ref _suppressClickUntilTick);
+    }
+
     private void OnGlobalLeftClick(int screenX, int screenY)
     {
-        if (_isPaused || _isShuttingDown || !_settings.ShootOnClick || _archerWindow is null || IsAnyOwnMenuOpen)
+        if (_isPaused || _isShuttingDown || !_settings.ShootOnClick || _archerWindow is null || IsAnyOwnMenuOpen || ShouldSuppressClickShot(screenX, screenY))
         {
             return;
         }
@@ -358,7 +413,7 @@ public partial class App : Application
             return;
         }
 
-        if (IsAnyOwnMenuOpen && !_arrowEngine.HasPooledWindow)
+        if (IsAnyOwnMenuOpen)
         {
             return;
         }
@@ -945,6 +1000,53 @@ public partial class App : Application
                 Console.Error.WriteLine("FAIL: Desktop anchor evaluation unexpected");
                 return 1;
             }
+
+            // 10. Verify shared WPF PetContextMenu constructs, syncs state, and closes cleanly.
+            var dummyCallbacks = new MenuCallbacks
+            {
+                TogglePause = () => { },
+                ToggleShootOnClick = () => { },
+                ToggleRandomShooting = () => { },
+                ToggleSound = () => { },
+                SetFrequency = _ => { },
+                SetSizePreset = _ => { },
+                SetCharacter = _ => { },
+                ToggleStickToWindows = () => { },
+                SetArrowLifetimeSeconds = _ => { },
+                SetMaxStuckArrows = _ => { },
+                ClearArrows = () => { },
+                ResetPosition = () => { },
+                ExitApp = () => { }
+            };
+            var testMenu = new PetContextMenu(dummyCallbacks, chars);
+            if (testMenu.IsOpen || testMenu.Menu.Items.Count == 0)
+            {
+                Console.Error.WriteLine("FAIL: PetContextMenu initial state unexpected");
+                return 1;
+            }
+            testMenu.SyncState(new MenuStateSnapshot(
+                IsPaused: false,
+                ShootOnClick: true,
+                RandomShooting: true,
+                SoundEnabled: false,
+                Frequency: "Normal",
+                SizePreset: "Medium",
+                CharacterId: "indian_archer",
+                StickToWindows: true,
+                ArrowLifetimeSeconds: 30,
+                MaxStuckArrows: 20));
+            testMenu.SyncState(new MenuStateSnapshot(
+                IsPaused: true,
+                ShootOnClick: false,
+                RandomShooting: false,
+                SoundEnabled: true,
+                Frequency: "Frequent",
+                SizePreset: "Large",
+                CharacterId: "indian_archer",
+                StickToWindows: false,
+                ArrowLifetimeSeconds: 0,
+                MaxStuckArrows: 30));
+            testMenu.Close();
 
             return 0;
         }

@@ -10,17 +10,18 @@
   - Synthesized `ArrowPop` sound (`arrow_pop.wav`) in [SoundEffects.cs](Audio/SoundEffects.cs).
   - Persisted settings (`StickToWindows` default `true`, `ArrowLifetimeSeconds` `10`/`30`/`60`/`0` default `30`, `MaxStuckArrows` `10`/`20`/`30` default `20`) in [AppSettings.cs](Settings/AppSettings.cs).
   - Grouped `Arrows` submenu in both [ArcherWindow.xaml.cs](Windows/ArcherWindow.xaml.cs) and [TrayIconManager.cs](TrayIconManager.cs).
+- Fixed tray menu closing when falling arrows cross a monitor/DPI boundary: `ArrowWindow.WndProc` now swallows `WM_DPICHANGED` (`handled = true`) while `ArrowWindow.SuppressDpiChange` is true (keeping the `WM_MOUSEACTIVATE` -> `MA_NOACTIVATE` guard), and [ArrowEngine.cs](Simulation/ArrowEngine.cs) retires any stale-DPI pooled `ArrowWindow` on the next non-menu spawn.
+- Replaced WinForms `ContextMenuStrip` with shared WPF [PetContextMenu.cs](Windows/PetContextMenu.cs) (reused by [ArcherWindow.xaml.cs](Windows/ArcherWindow.xaml.cs) and [TrayIconManager.cs](TrayIconManager.cs)), and kept opt-in `--debug-menu` logging in [MenuDebugLog.cs](Interop/MenuDebugLog.cs) (for `App`, `PetContextMenu`, `ArcherWindow`, and `ArrowWindow` `WM_DPICHANGED`). Tray menu opens via `OpenAtCursor()`; archer menu calls `SetForegroundWindow(archerHwnd)` strictly before `OpenForTarget(this)` so it opens cleanly and dismisses on outside clicks.
+- Guaranteed no arrows are shot while either menu is open: cancelled in-progress draws on menu open, checked `ShouldSuppressClick` synchronously in [GlobalMouseHook.cs](Interop/GlobalMouseHook.cs) (with a 200 ms post-close grace window), and blocked all spawns in `FireArrowAtScreenPoint` while a menu is open.
 - Verified Release and Debug builds (0 warnings, 0 errors) and `--verify` (exit code `0`).
 
 ## Known Bugs / Open Issues
-- **Tray menu closes when an arrow is shot or falls:** Opening the WinForms `NotifyIcon` `ContextMenuStrip` closes whenever an arrow is shot or falls. Only affects WinArcherPet's own tray menu; other apps' menus are unaffected.
-  - **Already tried (still reproduces):** `SWP_NOZORDER` on `ArrowWindow` moves (`MoveWindowNoZOrderPx`), toggling `RootCanvas.Visibility` instead of `Window.Visibility`, and `IsAnyOwnMenuOpen` guards in [App.xaml.cs](App.xaml.cs).
-  - **Next debug idea:** Log `ContextMenuStrip.Closing` (`e.CloseReason`, active/foreground HWND, stack/trigger) or test replacing the WinForms `ContextMenuStrip` with a WPF `ContextMenu` opened from `NotifyIcon.MouseUp`.
+- None currently open.
 
 ## Active Decisions & Gotchas
+- Shooting stays paused while either menu is open (possible future change: allow random shooting while open since ArrowWindow now suppresses `WM_DPICHANGED` focus-stealing).
 - Tier 1 (HWND window tracking) is live; Tier 2 (Windows UI Automation scrolling and inside-window controls) is planned for Phase 2.
 - `dotnet build` requires running outside the sandbox on this machine due to MSBuild Windows SDK registry lookup.
 
 ## Next Steps
-- [ ] Diagnose and fix tray menu closing when an arrow is shot or falls.
 - [ ] Plan and implement Tier 2 (Windows UI Automation scrolling and inside-window control tracking).

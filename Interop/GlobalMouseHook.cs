@@ -11,6 +11,7 @@ public sealed class GlobalMouseHook : IDisposable
     private IntPtr _hookHandle = IntPtr.Zero;
     private bool _disposed;
 
+    public Func<int, int, bool>? ShouldSuppressClick { get; set; }
     public event Action<int, int>? LeftClick;
 
     public GlobalMouseHook(Dispatcher dispatcher)
@@ -44,6 +45,11 @@ public sealed class GlobalMouseHook : IDisposable
             var hookStruct = Marshal.PtrToStructure<NativeMethods.MSLLHOOKSTRUCT>(lParam);
             int x = hookStruct.pt.X;
             int y = hookStruct.pt.Y;
+
+            if (ShouldSuppressClick?.Invoke(x, y) == true)
+            {
+                return NativeMethods.CallNextHookEx(_hookHandle, nCode, wParam, lParam);
+            }
 
             _dispatcher.BeginInvoke(
                 DispatcherPriority.Background,

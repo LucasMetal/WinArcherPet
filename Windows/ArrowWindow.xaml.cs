@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Shapes;
 using WinArcherPet.Characters;
@@ -11,6 +12,9 @@ public partial class ArrowWindow : Window
 {
     public const double CenterX = 50.0;
     public const double CenterY = 50.0;
+
+    public static bool SuppressDpiChange { get; set; }
+    public bool HasSkippedDpiChange { get; private set; }
 
     private static readonly Brush BurstBrush = CreateFrozenBrush("#F4D35E");
     private static readonly Brush HoleCoreBrush = CreateFrozenBrush("#181A1F", 230);
@@ -26,6 +30,7 @@ public partial class ArrowWindow : Window
     private readonly Line[] _burstLines;
     private FrameworkElement? _projectileVisual;
     private Point? _pendingInitialTipPx;
+    private HwndSource? _hwndSource;
 
     public ArrowWindow()
     {
@@ -89,12 +94,56 @@ public partial class ArrowWindow : Window
     {
         NativeMethods.MakeOverlayClickThrough(this);
 
+        _hwndSource = PresentationSource.FromVisual(this) as HwndSource;
+        _hwndSource?.AddHook(WndProc);
+
         if (_pendingInitialTipPx.HasValue)
         {
             Point initial = _pendingInitialTipPx.Value;
             _pendingInitialTipPx = null;
             MoveTipToScreenPx(initial.X, initial.Y);
         }
+    }
+
+    protected override void OnClosed(EventArgs e)
+    {
+        if (_hwndSource is not null)
+        {
+            _hwndSource.RemoveHook(WndProc);
+            _hwndSource = null;
+        }
+
+        base.OnClosed(e);
+    }
+
+    private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
+    {
+        if (msg == NativeMethods.WM_MOUSEACTIVATE)
+        {
+            handled = true;
+            return new IntPtr(NativeMethods.MA_NOACTIVATE);
+        }
+        else if (msg == NativeMethods.WM_DPICHANGED)
+        {
+            if (SuppressDpiChange)
+            {
+                HasSkippedDpiChange = true;
+                if (MenuDebugLog.Enabled)
+                {
+                    MenuDebugLog.Write($"ArrowWindow[0x{hwnd.ToInt64():X}] swallowed WM_DPICHANGED wParam=0x{wParam.ToInt64():X} {MenuDebugLog.DescribeFocusState()}");
+                }
+
+                handled = true;
+                return IntPtr.Zero;
+            }
+
+            if (MenuDebugLog.Enabled)
+            {
+                MenuDebugLog.Write($"ArrowWindow[0x{hwnd.ToInt64():X}] WM_DPICHANGED wParam=0x{wParam.ToInt64():X} {MenuDebugLog.DescribeFocusState()}");
+            }
+        }
+
+        return IntPtr.Zero;
     }
 
     public void SetInitialTipScreenPx(double tipX, double tipY)

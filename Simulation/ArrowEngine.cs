@@ -88,7 +88,6 @@ public sealed class ArrowEngine : IDisposable
     public int FlyingCount => _flying.Count;
     public int StuckCount => _stuck.Count;
     public int FallingCount => _falling.Count;
-    public bool HasPooledWindow => _pool.Count > 0;
 
     public static BallisticShot ComputeBallisticShot(Point startPx, Point targetPx)
     {
@@ -206,10 +205,29 @@ public sealed class ArrowEngine : IDisposable
 
         projectile.SetEmbedded(false);
 
-        ArrowWindow window;
-        if (_pool.Count > 0)
+        ArrowWindow? window = null;
+        while (_pool.Count > 0)
         {
-            window = _pool.Pop();
+            var candidate = _pool.Pop();
+            if (!ArrowWindow.SuppressDpiChange && candidate.HasSkippedDpiChange)
+            {
+                try
+                {
+                    candidate.Close();
+                }
+                catch
+                {
+                    // Ignore close failures when retiring stale-DPI pooled windows.
+                }
+                continue;
+            }
+
+            window = candidate;
+            break;
+        }
+
+        if (window is not null)
+        {
             window.HideScreenCrack();
             window.HideImpactBurst();
             window.AttachProjectile(projectile, rotate);
