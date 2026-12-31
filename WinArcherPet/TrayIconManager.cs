@@ -69,6 +69,32 @@ public sealed class TrayIconManager : IDisposable
             g.FillEllipse(bgBrush, 2, 2, 28, 28);
             g.DrawEllipse(borderPen, 2, 2, 28, 28);
 
+            // Red & cream-white swept fletching vanes (behind shaft, matching in-app arrow)
+            using var outlinePen = new Pen(Color.FromArgb(59, 36, 22), 1.5f)
+            {
+                LineJoin = LineJoin.Round
+            };
+            PointF[] topFletch =
+            [
+                new(13.4f, 16.6f),
+                new(7.3f, 16.9f),
+                new(5.2f, 20.2f),
+                new(9.2f, 20.8f)
+            ];
+            PointF[] bottomFletch =
+            [
+                new(15.4f, 18.6f),
+                new(15.1f, 24.7f),
+                new(11.8f, 26.8f),
+                new(11.2f, 22.8f)
+            ];
+            using var fletchBrush = new SolidBrush(Color.FromArgb(196, 69, 54));
+            using var creamBrush = new SolidBrush(Color.FromArgb(244, 236, 216));
+            g.FillPolygon(fletchBrush, topFletch);
+            g.DrawPolygon(outlinePen, topFletch);
+            g.FillPolygon(creamBrush, bottomFletch);
+            g.DrawPolygon(outlinePen, bottomFletch);
+
             // Diagonal cartoon arrow pointing up-right
             using var shaftOutline = new Pen(Color.FromArgb(59, 36, 22), 4.6f)
             {
@@ -80,27 +106,18 @@ public sealed class TrayIconManager : IDisposable
                 StartCap = LineCap.Round,
                 EndCap = LineCap.Round
             };
-            g.DrawLine(shaftOutline, 8, 24, 22, 10);
-            g.DrawLine(shaftWood, 8, 24, 22, 10);
+            g.DrawLine(shaftOutline, 8.8f, 23.2f, 20.6f, 11.4f);
+            g.DrawLine(shaftWood, 8.8f, 23.2f, 20.6f, 11.4f);
 
             // Arrowhead
             PointF[] head =
             [
-                new(25, 7),
-                new(16, 10),
-                new(22, 16)
+                new(23.6f, 8.4f),
+                new(14.8f, 11.2f),
+                new(20.8f, 17.2f)
             ];
-            using var headBrush = new SolidBrush(Color.FromArgb(244, 236, 216));
-            using var headPen = new Pen(Color.FromArgb(59, 36, 22), 1.5f);
-            g.FillPolygon(headBrush, head);
-            g.DrawPolygon(headPen, head);
-
-            // Crimson fletching feathers
-            PointF[] f1 = [new(7, 25), new(6, 19), new(11, 21)];
-            PointF[] f2 = [new(7, 25), new(13, 26), new(11, 21)];
-            using var fletchBrush = new SolidBrush(Color.FromArgb(196, 69, 54));
-            g.FillPolygon(fletchBrush, f1);
-            g.FillPolygon(fletchBrush, f2);
+            g.FillPolygon(creamBrush, head);
+            g.DrawPolygon(outlinePen, head);
         }
 
         IntPtr hIcon = bitmap.GetHicon();

@@ -46,6 +46,7 @@ WinArcherPet uses a **two-tier transparent window model** operating in **Win32 p
 - [WinArcherPet.sln](WinArcherPet.sln) - Root solution containing `WinArcherPet` and `WinArcher.DocGen`.
 - [WinArcherPet/WinArcherPet.csproj](WinArcherPet/WinArcherPet.csproj) - .NET 9 WPF project configuration (`Using Remove` isolates WinForms/`System.Drawing`).
 - [WinArcherPet/app.manifest](WinArcherPet/app.manifest) - Windows 10/11 compatibility and `PerMonitorV2` DPI awareness manifest.
+- [WinArcherPet/app.ico](WinArcherPet/app.ico) - Multi-resolution executable icon matching the system tray arrow badge.
 - [WinArcherPet/App.xaml](WinArcherPet/App.xaml) / [WinArcherPet/App.xaml.cs](WinArcherPet/App.xaml.cs) - Startup, `--verify` self-tests, render loop, shot/reload state machine, exit cleanup.
 - [WinArcherPet/TrayIconManager.cs](WinArcherPet/TrayIconManager.cs) - System tray icon and menu (only file allowed to import `System.Windows.Forms` / `System.Drawing`).
 - [WinArcherPet/Audio/SoundEffects.cs](WinArcherPet/Audio/SoundEffects.cs) - Procedural WAV synthesis and pooled playback.
