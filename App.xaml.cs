@@ -231,7 +231,7 @@ public partial class App : Application
             aimTargetScreenPx = _clickTargetScreenPx;
         }
 
-        if (_settings.RandomShooting && !_isDrawing && !_isRecoiling && !_isReloading && !_archerWindow.IsDragging && !IsAnyOwnMenuOpen)
+        if (_settings.RandomShooting && !_isDrawing && !_isRecoiling && !_isReloading && !_archerWindow.IsDragging && !IsAnyOwnMenuOpen && !IsPointOnArcher(aimTargetScreenPx))
         {
             _nextRandomShotTimer -= dt;
             if (_nextRandomShotTimer <= 0.0)
@@ -260,7 +260,7 @@ public partial class App : Application
         double reloadProgress = 0.0;
         CharacterActivity activity = _boredActivity;
 
-        if (IsAnyOwnMenuOpen && _isDrawing)
+        if (_isDrawing && (IsAnyOwnMenuOpen || (!_isClickShot && IsPointOnArcher(aimTargetScreenPx))))
         {
             _isDrawing = false;
             _drawElapsed = 0.0;
@@ -348,20 +348,22 @@ public partial class App : Application
         }
     }
 
+    private bool IsPointOnArcher(Point screenPx)
+    {
+        return _archerWindow is not null &&
+               _archerWindow.ContainsScreenPoint((int)Math.Round(screenPx.X), (int)Math.Round(screenPx.Y));
+    }
+
     private bool ShouldSuppressClickShot(int screenX, int screenY)
     {
         return _isMenuOpenFlag ||
-               Environment.TickCount64 < Volatile.Read(ref _suppressClickUntilTick);
+               Environment.TickCount64 < Volatile.Read(ref _suppressClickUntilTick) ||
+               (_archerWindow is not null && (_archerWindow.IsDragging || _archerWindow.ContainsScreenPoint(screenX, screenY)));
     }
 
     private void OnGlobalLeftClick(int screenX, int screenY)
     {
         if (_isPaused || _isShuttingDown || !_settings.ShootOnClick || _archerWindow is null || IsAnyOwnMenuOpen || ShouldSuppressClickShot(screenX, screenY))
-        {
-            return;
-        }
-
-        if (_archerWindow.IsDragging || _archerWindow.ContainsScreenPoint(screenX, screenY))
         {
             return;
         }
@@ -413,7 +415,7 @@ public partial class App : Application
             return;
         }
 
-        if (IsAnyOwnMenuOpen)
+        if (IsAnyOwnMenuOpen || IsPointOnArcher(targetScreenPx))
         {
             return;
         }
