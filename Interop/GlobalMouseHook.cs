@@ -52,7 +52,7 @@ public sealed class GlobalMouseHook : IDisposable
             }
 
             _dispatcher.BeginInvoke(
-                DispatcherPriority.Background,
+                DispatcherPriority.Normal,
                 new Action(() => LeftClick?.Invoke(x, y)));
         }
 
