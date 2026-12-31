@@ -22,7 +22,7 @@
 ## Active Decisions & Gotchas
 - Shooting stays paused while either menu is open (possible future change: allow random shooting while open since ArrowWindow now suppresses `WM_DPICHANGED` focus-stealing).
 - Tier 1 (HWND window tracking) is live; Tier 2 (Windows UI Automation scrolling and inside-window controls) is planned for Phase 2.
-- `dotnet build` requires running outside the sandbox on this machine due to MSBuild Windows SDK registry lookup.
+- Sandboxed agent builds use the MSBuild flags documented in [AGENTS.md](AGENTS.md) (`--no-restore -p:TargetPlatformMoniker=Windows,Version=7.0 -p:TargetPlatformDisplayName="Windows 7.0" -p:GitRepositoryConfigurationScope=local -p:UseSharedCompilation=false`) so `WinArcherPet.csproj` stays standard.
 
 ## Next Steps
 - [ ] Plan and implement Tier 2 (Windows UI Automation scrolling and inside-window control tracking).

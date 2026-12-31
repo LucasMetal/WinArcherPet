@@ -72,6 +72,13 @@ dotnet build
 dotnet publish -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -p:DebugType=None
 ```
 
+### Sandboxed Agent Builds
+Keep [WinArcherPet.csproj](WinArcherPet.csproj) standard for normal developer builds. When building inside a restricted Windows sandbox, pass these MSBuild flags to avoid Windows Registry lookup (`MSB4184`), system git config access (`C:\ProgramData\git\config`), and Roslyn named-pipe server timeouts (drop `-c Release` for Debug; run standard `dotnet restore` once if `obj/` is clean):
+
+```powershell
+dotnet build -c Release --no-restore -p:TargetPlatformMoniker=Windows,Version=7.0 -p:TargetPlatformDisplayName="Windows 7.0" -p:GitRepositoryConfigurationScope=local -p:UseSharedCompilation=false
+```
+
 When checking the `--verify` exit code from PowerShell (because it is a `WinExe`), use `Start-Process -Wait -PassThru`:
 
 ```powershell
