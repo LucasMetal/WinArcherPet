@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Text;
 using System.Windows;
 using System.Windows.Media;
+using System.Windows.Threading;
 using Microsoft.Win32;
 using WinArcherPet.Audio;
 using WinArcherPet.Characters;
@@ -34,6 +35,7 @@ public partial class App : Application
     private ArrowEngine? _arrowEngine;
     private GlobalMouseHook? _mouseHook;
     private TrayIconManager? _trayIcon;
+    private DispatcherTimer? _resumeAudioResetTimer;
 
     private bool _isPaused;
     private bool _isShuttingDown;
@@ -158,6 +160,7 @@ public partial class App : Application
         _mouseHook.Start();
 
         SystemEvents.DisplaySettingsChanged += OnDisplaySettingsChanged;
+        SystemEvents.PowerModeChanged += OnPowerModeChanged;
 
         ScheduleNextRandomShot();
         _frameClock.Start();
@@ -435,7 +438,48 @@ public partial class App : Application
         Dispatcher.BeginInvoke(() =>
         {
             _archerWindow?.ClampToVirtualScreen();
+            _soundEffects?.ResetPools();
         });
+    }
+
+    private void OnPowerModeChanged(object sender, PowerModeChangedEventArgs e)
+    {
+        if (e.Mode == PowerModes.Suspend)
+        {
+            Dispatcher.BeginInvoke(() => _soundEffects?.ResetPools());
+        }
+        else if (e.Mode == PowerModes.Resume)
+        {
+            Dispatcher.BeginInvoke(() =>
+            {
+                if (_isShuttingDown)
+                {
+                    return;
+                }
+
+                _soundEffects?.ResetPools();
+                ScheduleDelayedAudioReset();
+            });
+        }
+    }
+
+    private void ScheduleDelayedAudioReset()
+    {
+        _resumeAudioResetTimer?.Stop();
+        _resumeAudioResetTimer = new DispatcherTimer
+        {
+            Interval = TimeSpan.FromSeconds(4)
+        };
+        _resumeAudioResetTimer.Tick += (_, _) =>
+        {
+            _resumeAudioResetTimer?.Stop();
+            _resumeAudioResetTimer = null;
+            if (!_isShuttingDown)
+            {
+                _soundEffects?.ResetPools();
+            }
+        };
+        _resumeAudioResetTimer.Start();
     }
 
     private void OnArcherPositionChanged(double leftPx, double topPx)
@@ -598,6 +642,9 @@ public partial class App : Application
     {
         CompositionTarget.Rendering -= OnRendering;
         SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged;
+        SystemEvents.PowerModeChanged -= OnPowerModeChanged;
+        _resumeAudioResetTimer?.Stop();
+        _resumeAudioResetTimer = null;
 
         if (_ownsMutex)
         {

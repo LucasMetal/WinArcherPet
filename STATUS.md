@@ -1,7 +1,8 @@
 # Status - WinArcherPet
-- **Last updated:** 2026-12-30
+- **Last updated:** 2026-12-31
 
 ## Current State
+- Fixed audio going silent after sleep/hibernation in [SoundEffects.cs](Audio/SoundEffects.cs) and [App.xaml.cs](App.xaml.cs) by resetting `MediaPlayer` pools on `Enabled` toggles, `MediaFailed` (throttled), `DisplaySettingsChanged`, and `PowerModeChanged` (suspend, resume, and 4s post-resume retry).
 - Fixed the display-wake re-entrancy crash in [ArrowEngine.cs](Simulation/ArrowEngine.cs) (committed as `c44ff1e`).
 - Implemented Tier 1 Windows object interaction:
   - Landing-time window anchoring, window move tracking, cross-DPI offset scaling, and Z-order occlusion hide/reappear in [WindowTracker.cs](Simulation/WindowTracker.cs) and [NativeMethods.cs](Interop/NativeMethods.cs).

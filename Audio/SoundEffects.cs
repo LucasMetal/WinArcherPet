@@ -27,10 +27,25 @@ public sealed class SoundEffects : IDisposable
     private int _bowIndex;
     private int _stickIndex;
     private int _popIndex;
+    private long _lastFailureResetTicks;
+    private bool _enabled;
     private bool _filesReady;
     private bool _disposed;
 
-    public bool Enabled { get; set; } = false;
+    public bool Enabled
+    {
+        get => _enabled;
+        set
+        {
+            if (_enabled == value)
+            {
+                return;
+            }
+
+            _enabled = value;
+            ResetPools();
+        }
+    }
 
     public SoundEffects()
     {
@@ -74,6 +89,41 @@ public sealed class SoundEffects : IDisposable
         }
 
         PlayFromPool(ref _popPlayers, ref _popIndex, _arrowPopPath);
+    }
+
+    public void ResetPools()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        ClosePool(_bowPlayers);
+        ClosePool(_stickPlayers);
+        ClosePool(_popPlayers);
+        _bowPlayers = null;
+        _stickPlayers = null;
+        _popPlayers = null;
+        _bowIndex = 0;
+        _stickIndex = 0;
+        _popIndex = 0;
+    }
+
+    private void OnPlayerMediaFailed(object? sender, ExceptionEventArgs e)
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        long now = Environment.TickCount64;
+        if (now - _lastFailureResetTicks < 1000)
+        {
+            return;
+        }
+
+        _lastFailureResetTicks = now;
+        ResetPools();
     }
 
     private void EnsureFilesExist()
@@ -128,6 +178,7 @@ public sealed class SoundEffects : IDisposable
                     {
                         Volume = DefaultVolume
                     };
+                    player.MediaFailed += OnPlayerMediaFailed;
                     player.Open(uri);
                     pool[i] = player;
                 }
@@ -309,16 +360,11 @@ public sealed class SoundEffects : IDisposable
             return;
         }
 
+        ResetPools();
         _disposed = true;
-        ClosePool(_bowPlayers);
-        ClosePool(_stickPlayers);
-        ClosePool(_popPlayers);
-        _bowPlayers = null;
-        _stickPlayers = null;
-        _popPlayers = null;
     }
 
-    private static void ClosePool(MediaPlayer[]? pool)
+    private void ClosePool(MediaPlayer[]? pool)
     {
         if (pool is null)
         {
@@ -329,6 +375,7 @@ public sealed class SoundEffects : IDisposable
         {
             try
             {
+                player.MediaFailed -= OnPlayerMediaFailed;
                 player.Stop();
                 player.Close();
             }
