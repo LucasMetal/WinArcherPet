@@ -6,11 +6,12 @@ Mainly an experiment for testing Google Antigravity. Not a single line of code w
 
 ## Features
 - **Cartoon desktop archer**: sits above other windows (always on top), blinks, breathes, taps his foot, looks left/right, and occasionally yawns when idle.
-- **Random & click-triggered shots**: shoots automatically at random intervals aimed at your cursor, and responds immediately to left-clicks anywhere on Windows (ignoring drags/clicks directly on the archer).
-- **Sticking arrows & screen cracks**: arrows arc smoothly onto the target point, hide their arrowhead on impact, leave a small rupture/crack with an impact spark burst, wobble briefly, stay visible for ~6 seconds, and fade out (capped at 18 stuck arrows).
+- **Random & click-triggered shots**: shoots automatically at random intervals aimed at your cursor, and responds immediately to left-clicks anywhere on Windows (skipping hovers, clicks, and drags on the archer, and pausing while either context menu is open).
+- **Window interaction**: arrows anchor to open Windows windows, move with them (with cross-DPI offset scaling), hide and reappear when occluded by other windows, wobble from inertia when dragged, and pop loose if shaken violently, closed, minimized, or resized past the impact point.
+- **Sticking arrows, screen cracks & falling physics**: arrows arc smoothly onto the target point, hide their arrowhead on impact, leave a small rupture/crack with an impact spark burst, wobble briefly, stay visible for a configurable duration (default 30 seconds, or never expire), and pop loose to fall off the screen when expiring, evicted (default cap 20), or cleared.
 - **Quiver reload animation**: after each shot, the archer reaches back to his quiver, pulls a fresh arrow fletching-first out of the pouch, and swings it onto the bowstring.
 - **Multi-monitor & mixed-DPI ready**: uses Per-Monitor DPI v2 and physical screen coordinates so shots stay accurate across multiple screens with different resolutions and scaling (including vertical taskbars).
-- **Optional sound effects**: silent by default, with a menu toggle for synthesized bow-release and arrow-stick sounds.
+- **Optional sound effects**: silent by default, with a menu toggle for synthesized bow-release, arrow-stick, and arrow-pop sounds (with automatic recovery after sleep or hibernation).
 - **Extensible character system**: designed so additional characters and projectiles can be added cleanly via `ICharacterVisual` and `CharacterRegistry`.
 
 ## Requirements
@@ -50,15 +51,20 @@ To distribute just one file instead of the `.exe` + `.dll` + `.runtimeconfig.jso
   ```
 
 ## Controls & Settings
-Right-click either the archer or the turquoise arrow icon in the system tray to access:
+Right-click either the archer or the turquoise arrow icon in the system tray to open the shared menu:
 - **Pause / Resume** (also triggered by double-clicking the tray icon)
 - **Shoot on Click** (on/off)
 - **Random Shooting** (on/off)
 - **Sound** (on/off, off by default)
 - **Shot Frequency**: `Calm` (10 to 22 s), `Normal` (4 to 12 s), `Frequent` (1.5 to 5 s)
+- **Arrows**:
+  - **Stick to Windows** (on/off, on by default)
+  - **Arrow Lifetime**: `10 s`, `30 s` (default), `60 s`, `Never`
+  - **Max Stuck Arrows**: `10`, `20` (default), `30`
+  - **Clear Arrows**
 - **Size**: `Small` (75 DIP), `Medium` (96 DIP), `Large` (128 DIP)
 - **Character**: selectable list populated from `CharacterRegistry`
-- **Clear Arrows** / **Reset Position** / **Exit**
+- **Reset Position** / **Exit**
 
 Drag the archer with the left mouse button to place him anywhere across your monitors. Preferences and position are saved automatically to `%LOCALAPPDATA%\WinArcherPet\settings.json`.
 
