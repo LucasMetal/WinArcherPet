@@ -185,31 +185,32 @@ public partial class ArrowWindow : Window
         RootCanvas.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
     }
 
-    public void ShowScreenCrack(double impactAngleDeg)
+    public void ShowScreenCrack(double impactAngleDeg, int? seed = null)
     {
         _crackCanvas.Children.Clear();
 
+        Random rng = seed.HasValue ? new Random(seed.Value) : _rng;
         double impactRad = impactAngleDeg * Math.PI / 180.0;
 
         // 1. Six jagged radiating crack rays with dark core + subtle bright offset highlight
         const int rayCount = 6;
-        double baseOffset = _rng.NextDouble() * Math.PI * 2.0;
+        double baseOffset = rng.NextDouble() * Math.PI * 2.0;
         var midPoints = new Point[rayCount];
 
         for (int i = 0; i < rayCount; i++)
         {
-            double ang = baseOffset + (i * Math.PI * 2.0 / rayCount) + (_rng.NextDouble() - 0.5) * 0.42;
-            double totalLen = 9.0 + _rng.NextDouble() * 11.0;
-            double midLen = totalLen * (0.40 + _rng.NextDouble() * 0.16);
-            double midJitter = (_rng.NextDouble() - 0.5) * 0.36;
-            double endJitter = (_rng.NextDouble() - 0.5) * 0.40;
+            double ang = baseOffset + (i * Math.PI * 2.0 / rayCount) + (rng.NextDouble() - 0.5) * 0.42;
+            double totalLen = 9.0 + rng.NextDouble() * 11.0;
+            double midLen = totalLen * (0.40 + rng.NextDouble() * 0.16);
+            double midJitter = (rng.NextDouble() - 0.5) * 0.36;
+            double endJitter = (rng.NextDouble() - 0.5) * 0.40;
 
             var p0 = new Point(Math.Cos(ang) * 2.0, Math.Sin(ang) * 2.0);
             var p1 = new Point(Math.Cos(ang + midJitter) * midLen, Math.Sin(ang + midJitter) * midLen);
             var p2 = new Point(Math.Cos(ang + endJitter) * totalLen, Math.Sin(ang + endJitter) * totalLen);
             midPoints[i] = new Point(
-                Math.Cos(ang + midJitter) * (5.2 + _rng.NextDouble() * 2.8),
-                Math.Sin(ang + midJitter) * (5.2 + _rng.NextDouble() * 2.8));
+                Math.Cos(ang + midJitter) * (5.2 + rng.NextDouble() * 2.8),
+                Math.Sin(ang + midJitter) * (5.2 + rng.NextDouble() * 2.8));
 
             var highlight = new Polyline
             {
@@ -240,8 +241,8 @@ public partial class ArrowWindow : Window
         }
 
         // 2. Two to three short spiderweb cross-cracks linking adjacent rays near radius 5-8
-        int crossCount = _rng.Next(2, 4);
-        int startRay = _rng.Next(rayCount);
+        int crossCount = rng.Next(2, 4);
+        int startRay = rng.Next(rayCount);
         for (int c = 0; c < crossCount; c++)
         {
             int a = (startRay + c * 2) % rayCount;
@@ -275,7 +276,7 @@ public partial class ArrowWindow : Window
         for (int v = 0; v < rimVerts; v++)
         {
             double theta = v * Math.PI * 2.0 / rimVerts;
-            double jitter = 0.78 + _rng.NextDouble() * 0.42;
+            double jitter = 0.78 + rng.NextDouble() * 0.42;
             double lx = Math.Cos(theta) * 3.25 * jitter;
             double ly = Math.Sin(theta) * 2.25 * jitter;
             double rx = lx * Math.Cos(impactRad) - ly * Math.Sin(impactRad);

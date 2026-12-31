@@ -5,6 +5,8 @@ VisualStudioVersion = 17.0.31903.59
 MinimumVisualStudioVersion = 10.0.40219.1
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "WinArcherPet", "WinArcherPet\WinArcherPet.csproj", "{B7E4A2C1-3F5D-4E8A-9C1B-2D4E6F8A0B1C}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "WinArcher.DocGen", "WinArcher.DocGen\WinArcher.DocGen.csproj", "{D3C5B8A2-7E4F-4190-8A2C-9E1F3B5D7C4E}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -15,6 +17,10 @@ Global
 		{B7E4A2C1-3F5D-4E8A-9C1B-2D4E6F8A0B1C}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{B7E4A2C1-3F5D-4E8A-9C1B-2D4E6F8A0B1C}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{B7E4A2C1-3F5D-4E8A-9C1B-2D4E6F8A0B1C}.Release|Any CPU.Build.0 = Release|Any CPU
+		{D3C5B8A2-7E4F-4190-8A2C-9E1F3B5D7C4E}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{D3C5B8A2-7E4F-4190-8A2C-9E1F3B5D7C4E}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{D3C5B8A2-7E4F-4190-8A2C-9E1F3B5D7C4E}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{D3C5B8A2-7E4F-4190-8A2C-9E1F3B5D7C4E}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
