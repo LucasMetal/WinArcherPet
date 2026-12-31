@@ -96,8 +96,10 @@ dotnet publish WinArcherPet/WinArcherPet.csproj -c Release -p:PublishProfile=Win
 Keep [WinArcherPet/WinArcherPet.csproj](WinArcherPet/WinArcherPet.csproj) standard for normal developer builds. When building inside a restricted Windows sandbox, pass these MSBuild flags to avoid Windows Registry lookup (`MSB4184`), system git config access (`C:\ProgramData\git\config`), and Roslyn named-pipe server timeouts (drop `-c Release` for Debug; run standard `dotnet restore` once if `obj/` is clean):
 
 ```powershell
-dotnet build WinArcherPet.sln -c Release --no-restore -p:TargetPlatformMoniker=Windows,Version=7.0 -p:TargetPlatformDisplayName="Windows 7.0" -p:GitRepositoryConfigurationScope=local -p:UseSharedCompilation=false -m:1
+dotnet build WinArcherPet.sln -c Release --no-restore -p:TargetPlatformMoniker=Windows%2CVersion=7.0 -p:TargetPlatformDisplayName="Windows 7.0" -p:GitRepositoryConfigurationScope=local -p:UseSharedCompilation=false -m:1
 ```
+
+(The comma in `TargetPlatformMoniker` must be escaped as `%2C`; otherwise MSBuild splits it into a separate `-p:Version=7.0` property and overrides `<Version>` in `.csproj`.)
 
 When checking the `--verify` exit code from PowerShell (because it is a `WinExe`), use `Start-Process -Wait -PassThru`:
 

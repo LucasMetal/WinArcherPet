@@ -33,6 +33,7 @@ public partial class App : Application
     private AppSettings _settings = new();
     private SoundEffects? _soundEffects;
     private ArcherWindow? _archerWindow;
+    private AboutWindow? _aboutWindow;
     private ArrowEngine? _arrowEngine;
     private GlobalMouseHook? _mouseHook;
     private TrayIconManager? _trayIcon;
@@ -145,6 +146,7 @@ public partial class App : Application
             SetMaxStuckArrows = SetMaxStuckArrows,
             ClearArrows = ClearArrows,
             ResetPosition = ResetPosition,
+            ShowAbout = ShowAbout,
             ExitApp = RequestExit
         };
 
@@ -684,6 +686,24 @@ public partial class App : Application
         _trayIcon?.SyncMenuState(snapshot);
     }
 
+    private void ShowAbout()
+    {
+        if (_aboutWindow is not null)
+        {
+            if (_aboutWindow.WindowState == WindowState.Minimized)
+            {
+                _aboutWindow.WindowState = WindowState.Normal;
+            }
+            _aboutWindow.Activate();
+            return;
+        }
+
+        _aboutWindow = new AboutWindow(_settings.CharacterId);
+        _aboutWindow.Closed += (_, _) => _aboutWindow = null;
+        _aboutWindow.Show();
+        _aboutWindow.Activate();
+    }
+
     private void RequestExit()
     {
         if (_isShuttingDown)
@@ -716,6 +736,7 @@ public partial class App : Application
             _arrowEngine?.Dispose();
             _trayIcon?.Dispose();
             _soundEffects?.Dispose();
+            _aboutWindow?.Close();
             _archerWindow?.Close();
 
             _singleInstanceMutex?.ReleaseMutex();
@@ -1018,6 +1039,7 @@ public partial class App : Application
                 SetMaxStuckArrows = _ => { },
                 ClearArrows = () => { },
                 ResetPosition = () => { },
+                ShowAbout = () => { },
                 ExitApp = () => { }
             };
             var testMenu = new PetContextMenu(dummyCallbacks, chars);
@@ -1049,6 +1071,16 @@ public partial class App : Application
                 ArrowLifetimeSeconds: 0,
                 MaxStuckArrows: 30));
             testMenu.Close();
+
+            // 11. Verify AboutWindow constructs, loads XAML, and populates metadata and repo link.
+            var aboutWindow = new AboutWindow("indian_archer");
+            if (aboutWindow.RepoLink.NavigateUri is null ||
+                !aboutWindow.VersionBadgeText.Text.StartsWith("v", StringComparison.Ordinal))
+            {
+                Console.Error.WriteLine("FAIL: AboutWindow metadata or repository link unexpected");
+                return 1;
+            }
+            aboutWindow.Close();
 
             return 0;
         }

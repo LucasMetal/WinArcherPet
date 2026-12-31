@@ -21,6 +21,7 @@ public sealed class MenuCallbacks
     public required Action<int> SetMaxStuckArrows { get; init; }
     public required Action ClearArrows { get; init; }
     public required Action ResetPosition { get; init; }
+    public required Action ShowAbout { get; init; }
     public required Action ExitApp { get; init; }
 }
 
@@ -323,6 +324,10 @@ public sealed class PetContextMenu
         menu.Items.Add(resetPosItem);
 
         menu.Items.Add(new Separator());
+
+        var aboutItem = new MenuItem { Header = "About..." };
+        aboutItem.Click += (_, _) => callbacks.ShowAbout();
+        menu.Items.Add(aboutItem);
 
         var exitItem = new MenuItem { Header = "Exit" };
         exitItem.Click += (_, _) => callbacks.ExitApp();

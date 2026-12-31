@@ -958,6 +958,7 @@ public static class Scenes
             SetMaxStuckArrows = _ => { },
             ClearArrows = () => { },
             ResetPosition = () => { },
+            ShowAbout = () => { },
             ExitApp = () => { }
         };
 
