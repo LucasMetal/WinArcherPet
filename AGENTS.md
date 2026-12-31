@@ -74,6 +74,7 @@ Run from the repository root:
   - Asset loading, embedded resources, or file/directory path resolution (which can behave differently inside a single-file bundle).
   - Timers, background threading, or animation loop pacing (where `Release` JIT optimizations can expose timing or race conditions).
   - `.csproj` properties or NuGet package dependencies.
+- **Automated Releases:** Pushing a version tag matching `v*` (e.g., `v1.0.0`) triggers [.github/workflows/release.yml](.github/workflows/release.yml) to build and publish the standalone `WinArcherPet.exe` asset to GitHub Releases automatically. Local development continues using `dotnet build` (`Debug`) by default.
 - **Packaging Guardrails:** Keep `PublishTrimmed`, `PublishAot`, and `InvariantGlobalization` disabled on `WinArcherPet` (WPF/WinForms runtime reflection requires full metadata, and WPF `MultiBinding` throws `Cannot find non-neutral culture related to 'en-us'` when `InvariantGlobalization=true`), and keep `<IsPublishable>false</IsPublishable>` on `WinArcher.DocGen` so solution-level publish commands never bundle it.
 
 ```powershell

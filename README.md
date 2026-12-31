@@ -46,6 +46,11 @@ Macro comparison showing the golden 3-line spark burst and wobble frame on impac
 - Prebuilt release binaries are standalone single-file Windows executables requiring no separate `.NET 10 Desktop Runtime` installation.
 - .NET 10 SDK (only if building from source; zero external NuGet packages required)
 
+## Download
+Download the latest standalone `WinArcherPet.exe` from the [GitHub Releases](https://github.com/LucasMetal/WinArcherPet/releases) page (no separate `.NET` runtime installation required).
+
+> **Note:** On first launch, Windows Defender SmartScreen may show a standard *"Windows protected your PC"* prompt for unsigned indie releases. Click **More info** -> **Run anyway** to start the app.
+
 ## Building & Running
 Build the Release solution (`WinArcherPet.sln`, containing both the app and `WinArcher.DocGen`) from the repository root:
 
