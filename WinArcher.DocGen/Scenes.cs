@@ -356,6 +356,7 @@ public static class Scenes
         }
 
         double prevNotesX = notesX;
+        double prevNotesY = notesY;
         bool arrowsPopped = false;
         var rng = new Random(1234);
         var frames = new List<GifFrame>(totalFrames);
@@ -372,20 +373,16 @@ public static class Scenes
                 badgeText = "1. Window Drag & Inertia Wobble";
                 badgeAccent = "#2A9D8F";
 
-                if (t < 0.80)
-                {
-                    double p = StageRenderer.SmoothStep(t / 0.80);
-                    notesX = StageRenderer.Lerp(180.0, 305.0, p);
-                }
-                else if (t < 1.10)
-                {
-                    notesX = 305.0;
-                }
-                else
-                {
-                    double p = StageRenderer.SmoothStep((t - 1.10) / 0.70);
-                    notesX = StageRenderer.Lerp(305.0, 180.0, p);
-                }
+                // Two crisp diagonal flicks (out and back) so arrows visibly whip from inertia.
+                const double flickDur = 0.26;
+                double dragP;
+                if (t < 0.10) dragP = 0.0;
+                else if (t < 0.10 + flickDur) dragP = FlickProfile((t - 0.10) / flickDur);
+                else if (t < 0.95) dragP = 1.0;
+                else if (t < 0.95 + flickDur) dragP = 1.0 - FlickProfile((t - 0.95) / flickDur);
+                else dragP = 0.0;
+                notesX = StageRenderer.Lerp(180.0, 305.0, dragP);
+                notesY = StageRenderer.Lerp(112.0, 62.0, dragP);
 
                 termX = 20.0;
                 cursorX = notesX + 140.0;
@@ -397,6 +394,7 @@ public static class Scenes
                 badgeAccent = "#38BDF8";
 
                 notesX = 180.0;
+                notesY = 112.0;
                 double bt = t - 1.90;
                 if (bt < 0.75)
                 {
@@ -422,6 +420,7 @@ public static class Scenes
                 badgeAccent = "#E76F51";
 
                 termX = 20.0;
+                notesY = 112.0;
                 double bt = t - 3.65;
                 if (!arrowsPopped && bt < 1.10)
                 {
@@ -440,6 +439,7 @@ public static class Scenes
 
             badgeHost.Content = StageRenderer.BuildPillBadge(badgeText, badgeAccent, 11.5);
             Canvas.SetLeft(notesWin, notesX);
+            Canvas.SetTop(notesWin, notesY);
             Canvas.SetLeft(termWin, termX);
 
             // Step window motion & wobble using the real WindowTracker and ArrowEngine solvers (2x substeps).
@@ -449,6 +449,8 @@ public static class Scenes
             {
                 double sampleX = StageRenderer.Lerp(prevNotesX, notesX, (s + 1.0) / subSteps);
                 int sampleIntX = (int)Math.Round(sampleX);
+                double sampleY = StageRenderer.Lerp(prevNotesY, notesY, (s + 1.0) / subSteps);
+                int sampleIntY = (int)Math.Round(sampleY);
 
                 foreach (var pa in physicsArrows)
                 {
@@ -466,7 +468,7 @@ public static class Scenes
                     WindowTracker.UpdateMotionAndShake(
                         pa.Anchor,
                         sampleIntX,
-                        (int)Math.Round(notesY),
+                        sampleIntY,
                         subDt,
                         out _,
                         out double dvX,
@@ -484,7 +486,7 @@ public static class Scenes
 
                     if (dvX != 0.0 || dvY != 0.0)
                     {
-                        double kick = ArrowEngine.ComputeWobbleImpulseDegPerSec(pa.BaseAngleDeg, dvX, dvY) * 1.45;
+                        double kick = ArrowEngine.ComputeWobbleImpulseDegPerSec(pa.BaseAngleDeg, dvX, dvY);
                         if (Math.Abs(kick) > 1.0)
                         {
                             pa.WobbleVelocity += kick;
@@ -532,6 +534,7 @@ public static class Scenes
             }
 
             prevNotesX = notesX;
+            prevNotesY = notesY;
 
             archer.Update(new CharacterRenderState(
                 Math.PI, FacingLeft: true, 0, 0, CharacterActivity.Idle, t, t, t >= 2.8 && t <= 2.92));
@@ -546,8 +549,21 @@ public static class Scenes
 
         string outPath = System.IO.Path.Combine(ctx.OutputDir, "window-physics.gif");
         var encoded = GifEncoder.SaveAnimatedGif(outPath, width, height, frames);
-        MaybeWritePreview(ctx, "window-physics.png", width, height, encoded, [18, 82, 130, 142]);
+        MaybeWritePreview(ctx, "window-physics.png", width, height, encoded, [6, 11, 82, 130]);
         return new SceneResult(outPath, width, height, frames.Count);
+    }
+
+    // Position profile (0..1) of a human flick: quick accel, cruise, crisp stop.
+    private static double FlickProfile(double u)
+    {
+        u = Math.Clamp(u, 0.0, 1.0);
+        const double ta = 0.14, td = 0.08;
+        const double tc = 1.0 - ta - td;
+        double vmax = 1.0 / (0.5 * ta + tc + 0.5 * td);
+        if (u < ta) return 0.5 * (vmax / ta) * u * u;
+        if (u < ta + tc) return 0.5 * vmax * ta + vmax * (u - ta);
+        double r = 1.0 - u;
+        return 1.0 - 0.5 * (vmax / td) * r * r;
     }
 
     private static PhysicsArrow CreateStuckPhysicsArrow(

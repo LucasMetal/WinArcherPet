@@ -116,9 +116,16 @@ public sealed class ArrowEngine : IDisposable
 
     public static double ComputeWobbleImpulseDegPerSec(double baseAngleDeg, double dvX, double dvY)
     {
+        // Floor each axis contribution so near-horizontal arrows still react visibly to sideways drags
+        // (signs stay physically consistent: tail lags opposite to the window's acceleration).
+        const double MinAxisFactor = 0.55;
         double rad = baseAngleDeg * Math.PI / 180.0;
-        double dvPerp = -dvX * Math.Sin(rad) + dvY * Math.Cos(rad);
-        return Math.Clamp(dvPerp * 0.38, -360.0, 360.0);
+        double sin = Math.Sin(rad);
+        double cos = Math.Cos(rad);
+        double effSin = (sin >= 0.0 ? 1.0 : -1.0) * Math.Max(Math.Abs(sin), MinAxisFactor);
+        double effCos = (cos >= 0.0 ? 1.0 : -1.0) * Math.Max(Math.Abs(cos), MinAxisFactor);
+        double dvEff = -dvX * effSin + dvY * effCos;
+        return Math.Clamp(dvEff * 1.15, -760.0, 760.0);
     }
 
     public static void StepWobbleSpring(
