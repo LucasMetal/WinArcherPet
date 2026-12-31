@@ -4,12 +4,12 @@ Technical manual and project guardrails for AI coding agents and developers work
 
 ## Stack & Requirements
 - **Platform**: Windows 10 / 11
-- **Runtime / SDK**: C# on .NET 9 (`net9.0-windows`), WPF (`UseWPF=true`), WinForms (`UseWindowsForms=true`, isolated strictly to `TrayIconManager.cs`)
+- **Runtime / SDK**: C# on .NET 10 (`net10.0-windows`), WPF (`UseWPF=true`), WinForms (`UseWindowsForms=true`, isolated strictly to `TrayIconManager.cs`)
 - **Dependencies**: Zero external NuGet packages
 - **DPI Model**: `PerMonitorV2` via [app.manifest](app.manifest)
 
 ## Architecture Overview
-WinArcherPet is organized as a flat 2-project .NET 9 solution ([WinArcherPet.sln](WinArcherPet.sln)):
+WinArcherPet is organized as a flat 2-project .NET 10 solution ([WinArcherPet.sln](WinArcherPet.sln)):
 - **`WinArcherPet/`**: the desktop pet application (published for releases).
 - **`WinArcher.DocGen/`**: deterministic offscreen WPF media generator referencing `WinArcherPet` to regenerate all README screenshots and GIFs into `docs/media/` (see [WinArcher.DocGen/README.md](WinArcher.DocGen/README.md)).
 
@@ -44,7 +44,7 @@ WinArcherPet uses a **two-tier transparent window model** operating in **Win32 p
 
 ## File Map
 - [WinArcherPet.sln](WinArcherPet.sln) - Root solution containing `WinArcherPet` and `WinArcher.DocGen`.
-- [WinArcherPet/WinArcherPet.csproj](WinArcherPet/WinArcherPet.csproj) - .NET 9 WPF project configuration (`Using Remove` isolates WinForms/`System.Drawing`).
+- [WinArcherPet/WinArcherPet.csproj](WinArcherPet/WinArcherPet.csproj) - .NET 10 WPF project configuration (`Using Remove` isolates WinForms/`System.Drawing`).
 - [WinArcherPet/app.manifest](WinArcherPet/app.manifest) - Windows 10/11 compatibility and `PerMonitorV2` DPI awareness manifest.
 - [WinArcherPet/app.ico](WinArcherPet/app.ico) - Multi-resolution executable icon matching the system tray arrow badge.
 - [WinArcherPet/App.xaml](WinArcherPet/App.xaml) / [WinArcherPet/App.xaml.cs](WinArcherPet/App.xaml.cs) - Startup, `--verify` self-tests, render loop, shot/reload state machine, exit cleanup.
@@ -76,12 +76,12 @@ dotnet build -c Release
 dotnet build
 
 # Headless self-test (must exit with code 0)
-.\WinArcherPet\bin\Release\net9.0-windows\WinArcherPet.exe --verify
+.\WinArcherPet\bin\Release\net10.0-windows\WinArcherPet.exe --verify
 
 # Regenerate all README GIFs and PNGs into docs/media/
 dotnet run -c Release --project WinArcher.DocGen
 
-# Tiny single-file publish (requires .NET 9 Desktop Runtime on target PC)
+# Tiny single-file publish (requires .NET 10 Desktop Runtime on target PC)
 dotnet publish WinArcherPet -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -p:DebugType=None
 ```
 
@@ -95,7 +95,7 @@ dotnet build WinArcherPet.sln -c Release --no-restore -p:TargetPlatformMoniker=W
 When checking the `--verify` exit code from PowerShell (because it is a `WinExe`), use `Start-Process -Wait -PassThru`:
 
 ```powershell
-$p = Start-Process -FilePath ".\WinArcherPet\bin\Release\net9.0-windows\WinArcherPet.exe" -ArgumentList "--verify" -Wait -PassThru -NoNewWindow
+$p = Start-Process -FilePath ".\WinArcherPet\bin\Release\net10.0-windows\WinArcherPet.exe" -ArgumentList "--verify" -Wait -PassThru -NoNewWindow
 Write-Output "VERIFY_EXIT:$($p.ExitCode)"
 ```
 

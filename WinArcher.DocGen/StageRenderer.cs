@@ -346,7 +346,7 @@ public static class StageRenderer
         if (darkTheme)
         {
             body.Children.Add(MakeTerminalLine("PS>", " dotnet build -c Release", "#38BDF8", "#E2E8F0"));
-            body.Children.Add(MakeTerminalLine("  WinArcherPet", " -> net9.0", "#A7F3D0", "#94A3B8"));
+            body.Children.Add(MakeTerminalLine("  WinArcherPet", " -> net10.0", "#A7F3D0", "#94A3B8"));
             body.Children.Add(MakeTerminalLine("  Build succeeded.", " 0 errors", "#4ADE80", "#CBD5E1"));
             body.Children.Add(MakeTerminalLine("", "", "#38BDF8", "#94A3B8"));
             body.Children.Add(MakeTerminalLine("PS>", " WinArcherPet --verify", "#38BDF8", "#E2E8F0"));

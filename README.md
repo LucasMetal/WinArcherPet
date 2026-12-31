@@ -43,8 +43,8 @@ Macro comparison showing the golden 3-line spark burst and wobble frame on impac
 
 ## Requirements
 - Windows 10 or Windows 11
-- .NET 9 Windows Desktop Runtime (to run the built `.exe`)
-- .NET 9 SDK (only if building from source; zero external NuGet packages required)
+- .NET 10 Windows Desktop Runtime (to run the built `.exe`)
+- .NET 10 SDK (only if building from source; zero external NuGet packages required)
 
 ## Building & Running
 Build the Release solution (`WinArcherPet.sln`, containing both the app and `WinArcher.DocGen`) from the repository root:
@@ -56,23 +56,23 @@ dotnet build -c Release
 Run the app:
 
 ```powershell
-.\WinArcherPet\bin\Release\net9.0-windows\WinArcherPet.exe
+.\WinArcherPet\bin\Release\net10.0-windows\WinArcherPet.exe
 ```
 
 Run the headless self-test suite (checks DPI awareness, multi-monitor ballistic accuracy, spring wobble physics, shake detection, WAV synthesis, character/reload updates, menu construction, and settings round-trip):
 
 ```powershell
-.\WinArcherPet\bin\Release\net9.0-windows\WinArcherPet.exe --verify
+.\WinArcherPet\bin\Release\net10.0-windows\WinArcherPet.exe --verify
 ```
 
 ### Publishing a Single `.exe`
-To distribute just one file instead of the `.exe` + `.dll` + `.runtimeconfig.json` build output, publish the `WinArcherPet` project to `WinArcherPet\bin\Release\net9.0-windows\win-x64\publish\WinArcherPet.exe`:
+To distribute just one file instead of the `.exe` + `.dll` + `.runtimeconfig.json` build output, publish the `WinArcherPet` project to `WinArcherPet\bin\Release\net10.0-windows\win-x64\publish\WinArcherPet.exe`:
 
-- **Tiny single `.exe` (~250 KB, requires .NET 9 Windows Desktop Runtime on the target PC)**:
+- **Tiny single `.exe` (~250 KB, requires .NET 10 Windows Desktop Runtime on the target PC)**:
   ```powershell
   dotnet publish WinArcherPet -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -p:DebugType=None
   ```
-- **Standalone single `.exe` (~150 MB, bundles .NET 9 so nothing needs to be installed)**:
+- **Standalone single `.exe` (~150 MB, bundles .NET 10 so nothing needs to be installed)**:
   ```powershell
   dotnet publish WinArcherPet -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:DebugType=None
   ```

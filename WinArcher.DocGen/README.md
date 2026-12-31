@@ -28,7 +28,7 @@ dotnet run -c Release --project WinArcher.DocGen -- --out .\out --preview-dir .\
 You can also invoke the compiled executable directly after building `WinArcherPet.sln`:
 
 ```powershell
-.\WinArcher.DocGen\bin\Release\net9.0-windows\WinArcher.DocGen.exe
+.\WinArcher.DocGen\bin\Release\net10.0-windows\WinArcher.DocGen.exe
 ```
 
 ## Generated Assets (`docs/media/`)
