@@ -9,15 +9,19 @@ Technical manual and project guardrails for AI coding agents and developers work
 - **DPI Model**: `PerMonitorV2` via [app.manifest](app.manifest)
 
 ## Architecture Overview
+WinArcherPet is organized as a flat 2-project .NET 9 solution ([WinArcherPet.sln](WinArcherPet.sln)):
+- **`WinArcherPet/`**: the desktop pet application (published for releases).
+- **`WinArcher.DocGen/`**: deterministic offscreen WPF media generator referencing `WinArcherPet` to regenerate all README screenshots and GIFs into `docs/media/` (see [WinArcher.DocGen/README.md](WinArcher.DocGen/README.md)).
+
 WinArcherPet uses a **two-tier transparent window model** operating in **Win32 physical screen pixels** under `PerMonitorV2`:
 
-1. **Interactive Character Window** ([Windows/ArcherWindow.xaml](Windows/ArcherWindow.xaml), [Windows/ArcherWindow.xaml.cs](Windows/ArcherWindow.xaml.cs))
+1. **Interactive Character Window** ([WinArcherPet/Windows/ArcherWindow.xaml](WinArcherPet/Windows/ArcherWindow.xaml), [WinArcherPet/Windows/ArcherWindow.xaml.cs](WinArcherPet/Windows/ArcherWindow.xaml.cs))
    - Small, borderless, `Topmost`, `AllowsTransparency="True"`, hidden from Alt+Tab and taskbar (`WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE`).
    - Hosts the active `ICharacterVisual.RootVisual` inside a `Viewbox` sized to the chosen preset (`Small` 75, `Medium` 96, `Large` 128 height DIPs; exact unrounded width to prevent letterboxing).
    - Default placement uses `SystemParameters.WorkArea` lower-right corner so vertical taskbars on either edge are respected.
    - Maps local bow coordinates and hit-testing through `GetWindowRect` directly into physical screen pixels.
 
-2. **Pooled Click-Through Arrow Windows** ([Windows/ArrowWindow.xaml](Windows/ArrowWindow.xaml), [Windows/ArrowWindow.xaml.cs](Windows/ArrowWindow.xaml.cs))
+2. **Pooled Click-Through Arrow Windows** ([WinArcherPet/Windows/ArrowWindow.xaml](WinArcherPet/Windows/ArrowWindow.xaml), [WinArcherPet/Windows/ArrowWindow.xaml.cs](WinArcherPet/Windows/ArrowWindow.xaml.cs))
    - Each arrow uses a tiny `100 x 100` DIP click-through window (`WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE`), pooled and recycled by `ArrowEngine`.
    - Strict Z-order inside `RootCanvas`:
      1. `_crackCanvas` (bottom): jagged puncture hole, radiating dual-stroke cracks, spiderweb cross-cracks.
@@ -26,63 +30,71 @@ WinArcherPet uses a **two-tier transparent window model** operating in **Win32 p
 
 3. **Coordinate & Physics Pipeline**
    - `GetCursorPos`, `WH_MOUSE_LL`, `GetWindowRect`, and `SetWindowPos` all use Win32 physical screen pixels (including negative coordinates on left/top monitors).
-   - [Simulation/ArrowEngine.cs](Simulation/ArrowEngine.cs) computes exact ballistic arcs (`duration` clamped to `0.12..0.85 s`, `gravity` clamped to `300..1400 px/s^2`), transitions arrows to embedded mode on impact, drives a damped wobble (`20.0 * exp(-4.2 * t) * sin(38.0 * t)` deg over `0.65 s`), holds for `6.0 s`, and fades over `1.5 s` (max `18` active stuck arrows).
-   - Stuck arrows stop updating transforms once wobble settles until fade-out begins.
+   - [WinArcherPet/Simulation/ArrowEngine.cs](WinArcherPet/Simulation/ArrowEngine.cs) computes exact ballistic arcs (`duration` clamped to `0.12..0.85 s`, `gravity` clamped to `300..1400 px/s^2`), transitions arrows to embedded mode on impact, drives spring-damper wobble, anchors arrows to windows via `WindowTracker`, and pops loose arrows to fall under gravity (`1650 px/s^2`).
 
 4. **Character & Projectile Abstraction**
-   - [Characters/ICharacterVisual.cs](Characters/ICharacterVisual.cs) defines `ICharacterVisual`, `IProjectileVisual`, `CharacterActivity`, and `CharacterRenderState`.
-   - [Characters/CharacterRegistry.cs](Characters/CharacterRegistry.cs) registers available characters and drives both the archer context menu and tray menu.
-   - [Characters/IndianArcherVisual.cs](Characters/IndianArcherVisual.cs) implements the default cartoon archer (`110 x 120` logical canvas, bow shoulder at `(56, 66)`, brown quiver pouch mouth at `(18, 61)` tilted at `+68 deg`, 3-phase quiver reload animation).
+   - [WinArcherPet/Characters/ICharacterVisual.cs](WinArcherPet/Characters/ICharacterVisual.cs) defines `ICharacterVisual`, `IProjectileVisual`, `CharacterActivity`, and `CharacterRenderState`.
+   - [WinArcherPet/Characters/CharacterRegistry.cs](WinArcherPet/Characters/CharacterRegistry.cs) registers available characters and drives both the archer context menu and tray menu.
+   - [WinArcherPet/Characters/IndianArcherVisual.cs](WinArcherPet/Characters/IndianArcherVisual.cs) implements the default cartoon archer (`110 x 120` logical canvas, bow shoulder at `(56, 66)`, brown quiver pouch mouth at `(18, 61)` tilted at `+68 deg`, 3-phase quiver reload animation).
 
 5. **Loop, Audio & Persistence**
-   - [App.xaml.cs](App.xaml.cs) runs the `Stopwatch`-timed `CompositionTarget.Rendering` loop (delta clamped `<= 0.1 s`), single-instance `Mutex`, random/click shot state machine (`ClickDraw = 0.14 s`, `RandomDraw = 0.30 s`, `Recoil = 0.18 s`, `Reload = 0.48 s`), bored idle cycle (`4.5 s` threshold), blinking, and `--verify` self-test mode.
-   - [Audio/SoundEffects.cs](Audio/SoundEffects.cs) synthesizes 44.1 kHz 16-bit mono PCM WAV files (`bow_release.wav`, `arrow_stick.wav`) into `%LOCALAPPDATA%\WinArcherPet\sounds\` and plays them through pooled `MediaPlayer` instances (disabled by default).
-   - [Settings/AppSettings.cs](Settings/AppSettings.cs) stores JSON settings (including physical pixel `WindowLeft` / `WindowTop`) at `%LOCALAPPDATA%\WinArcherPet\settings.json`.
+   - [WinArcherPet/App.xaml.cs](WinArcherPet/App.xaml.cs) runs the `Stopwatch`-timed `CompositionTarget.Rendering` loop (delta clamped `<= 0.1 s`), single-instance `Mutex`, random/click shot state machine (`ClickDraw = 0.14 s`, `RandomDraw = 0.30 s`, `Recoil = 0.18 s`, `Reload = 0.48 s`), bored idle cycle (`4.5 s` threshold), blinking, and `--verify` self-test mode.
+   - [WinArcherPet/Audio/SoundEffects.cs](WinArcherPet/Audio/SoundEffects.cs) synthesizes 44.1 kHz 16-bit mono PCM WAV files (`bow_release.wav`, `arrow_stick.wav`, `arrow_pop.wav`) into `%LOCALAPPDATA%\WinArcherPet\sounds\` and plays them through pooled `MediaPlayer` instances (disabled by default).
+   - [WinArcherPet/Settings/AppSettings.cs](WinArcherPet/Settings/AppSettings.cs) stores JSON settings (including physical pixel `WindowLeft` / `WindowTop`) at `%LOCALAPPDATA%\WinArcherPet\settings.json`.
 
 ## File Map
-- [WinArcherPet.csproj](WinArcherPet.csproj) - .NET 9 WPF project configuration (`Using Remove` isolates WinForms/`System.Drawing`).
-- [app.manifest](app.manifest) - Windows 10/11 compatibility and `PerMonitorV2` DPI awareness manifest.
-- [App.xaml](App.xaml) / [App.xaml.cs](App.xaml.cs) - Startup, `--verify` self-tests, render loop, shot/reload state machine, exit cleanup.
-- [TrayIconManager.cs](TrayIconManager.cs) - System tray icon and menu (only file allowed to import `System.Windows.Forms` / `System.Drawing`).
-- [Audio/SoundEffects.cs](Audio/SoundEffects.cs) - Procedural WAV synthesis and pooled playback.
-- [Characters/ICharacterVisual.cs](Characters/ICharacterVisual.cs) - Extensible character and projectile interfaces.
-- [Characters/CharacterRegistry.cs](Characters/CharacterRegistry.cs) - Character factory registry.
-- [Characters/IndianArcherVisual.cs](Characters/IndianArcherVisual.cs) - Default cartoon archer visual, bow physics, and quiver reload animation.
-- [Interop/NativeMethods.cs](Interop/NativeMethods.cs) - Win32 P/Invoke helpers for window styles, rects, topmost moves, virtual screen metrics, and DPI checks.
-- [Interop/GlobalMouseHook.cs](Interop/GlobalMouseHook.cs) - Non-blocking `WH_MOUSE_LL` left-click listener.
-- [Settings/AppSettings.cs](Settings/AppSettings.cs) - JSON settings load/save and normalization.
-- [Simulation/ArrowEngine.cs](Simulation/ArrowEngine.cs) - Pooled `ArrowWindow` manager, ballistic solver, wobble, and lifecycle.
-- [Windows/ArcherWindow.xaml](Windows/ArcherWindow.xaml) / [Windows/ArcherWindow.xaml.cs](Windows/ArcherWindow.xaml.cs) - Draggable archer window, context menu, and pixel coordinate mapping.
-- [Windows/ArrowWindow.xaml](Windows/ArrowWindow.xaml) / [Windows/ArrowWindow.xaml.cs](Windows/ArrowWindow.xaml.cs) - Tiny click-through arrow window with screen crack and impact burst layers.
+- [WinArcherPet.sln](WinArcherPet.sln) - Root solution containing `WinArcherPet` and `WinArcher.DocGen`.
+- [WinArcherPet/WinArcherPet.csproj](WinArcherPet/WinArcherPet.csproj) - .NET 9 WPF project configuration (`Using Remove` isolates WinForms/`System.Drawing`).
+- [WinArcherPet/app.manifest](WinArcherPet/app.manifest) - Windows 10/11 compatibility and `PerMonitorV2` DPI awareness manifest.
+- [WinArcherPet/App.xaml](WinArcherPet/App.xaml) / [WinArcherPet/App.xaml.cs](WinArcherPet/App.xaml.cs) - Startup, `--verify` self-tests, render loop, shot/reload state machine, exit cleanup.
+- [WinArcherPet/TrayIconManager.cs](WinArcherPet/TrayIconManager.cs) - System tray icon and menu (only file allowed to import `System.Windows.Forms` / `System.Drawing`).
+- [WinArcherPet/Audio/SoundEffects.cs](WinArcherPet/Audio/SoundEffects.cs) - Procedural WAV synthesis and pooled playback.
+- [WinArcherPet/Characters/ICharacterVisual.cs](WinArcherPet/Characters/ICharacterVisual.cs) - Extensible character and projectile interfaces.
+- [WinArcherPet/Characters/CharacterRegistry.cs](WinArcherPet/Characters/CharacterRegistry.cs) - Character factory registry.
+- [WinArcherPet/Characters/IndianArcherVisual.cs](WinArcherPet/Characters/IndianArcherVisual.cs) - Default cartoon archer visual, bow physics, and quiver reload animation.
+- [WinArcherPet/Interop/NativeMethods.cs](WinArcherPet/Interop/NativeMethods.cs) - Win32 P/Invoke helpers for window styles, rects, topmost moves, virtual screen metrics, and DPI checks.
+- [WinArcherPet/Interop/GlobalMouseHook.cs](WinArcherPet/Interop/GlobalMouseHook.cs) - Non-blocking `WH_MOUSE_LL` left-click listener.
+- [WinArcherPet/Interop/MenuDebugLog.cs](WinArcherPet/Interop/MenuDebugLog.cs) - Opt-in `--debug-menu` logging helper.
+- [WinArcherPet/Settings/AppSettings.cs](WinArcherPet/Settings/AppSettings.cs) - JSON settings load/save and normalization.
+- [WinArcherPet/Simulation/ArrowEngine.cs](WinArcherPet/Simulation/ArrowEngine.cs) - Pooled `ArrowWindow` manager, ballistic solver, spring wobble, and falling arrow lifecycle.
+- [WinArcherPet/Simulation/WindowTracker.cs](WinArcherPet/Simulation/WindowTracker.cs) - Window Z-order tracking, move/DPI offset scaling, occlusion, and shake detection.
+- [WinArcherPet/Windows/ArcherWindow.xaml](WinArcherPet/Windows/ArcherWindow.xaml) / [WinArcherPet/Windows/ArcherWindow.xaml.cs](WinArcherPet/Windows/ArcherWindow.xaml.cs) - Draggable archer window, context menu, and pixel coordinate mapping.
+- [WinArcherPet/Windows/ArrowWindow.xaml](WinArcherPet/Windows/ArrowWindow.xaml) / [WinArcherPet/Windows/ArrowWindow.xaml.cs](WinArcherPet/Windows/ArrowWindow.xaml.cs) - Tiny click-through arrow window with screen crack and impact burst layers.
+- [WinArcherPet/Windows/PetContextMenu.cs](WinArcherPet/Windows/PetContextMenu.cs) - Shared WPF context menu used by both `ArcherWindow` and `TrayIconManager`.
+- [WinArcher.DocGen/WinArcher.DocGen.csproj](WinArcher.DocGen/WinArcher.DocGen.csproj) / [WinArcher.DocGen/README.md](WinArcher.DocGen/README.md) - Offscreen README media generator and regeneration recipe.
+- [docs/media/](docs/media/) - Generated showcase GIFs and `@2x` PNGs embedded in [README.md](README.md).
 
 ## Build & Verification Commands
 Run from the repository root:
 
 ```powershell
-# Release build (must finish with 0 warnings, 0 errors)
+# Release build of the full solution (must finish with 0 warnings, 0 errors)
 dotnet build -c Release
 
-# Debug build (must finish with 0 warnings, 0 errors)
+# Debug build of the full solution (must finish with 0 warnings, 0 errors)
 dotnet build
 
 # Headless self-test (must exit with code 0)
-.\bin\Release\net9.0-windows\WinArcherPet.exe --verify
+.\WinArcherPet\bin\Release\net9.0-windows\WinArcherPet.exe --verify
+
+# Regenerate all README GIFs and PNGs into docs/media/
+dotnet run -c Release --project WinArcher.DocGen
 
 # Tiny single-file publish (requires .NET 9 Desktop Runtime on target PC)
-dotnet publish -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -p:DebugType=None
+dotnet publish WinArcherPet -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -p:DebugType=None
 ```
 
 ### Sandboxed Agent Builds
-Keep [WinArcherPet.csproj](WinArcherPet.csproj) standard for normal developer builds. When building inside a restricted Windows sandbox, pass these MSBuild flags to avoid Windows Registry lookup (`MSB4184`), system git config access (`C:\ProgramData\git\config`), and Roslyn named-pipe server timeouts (drop `-c Release` for Debug; run standard `dotnet restore` once if `obj/` is clean):
+Keep [WinArcherPet/WinArcherPet.csproj](WinArcherPet/WinArcherPet.csproj) standard for normal developer builds. When building inside a restricted Windows sandbox, pass these MSBuild flags to avoid Windows Registry lookup (`MSB4184`), system git config access (`C:\ProgramData\git\config`), and Roslyn named-pipe server timeouts (drop `-c Release` for Debug; run standard `dotnet restore` once if `obj/` is clean):
 
 ```powershell
-dotnet build -c Release --no-restore -p:TargetPlatformMoniker=Windows,Version=7.0 -p:TargetPlatformDisplayName="Windows 7.0" -p:GitRepositoryConfigurationScope=local -p:UseSharedCompilation=false
+dotnet build WinArcherPet.sln -c Release --no-restore -p:TargetPlatformMoniker=Windows,Version=7.0 -p:TargetPlatformDisplayName="Windows 7.0" -p:GitRepositoryConfigurationScope=local -p:UseSharedCompilation=false -m:1
 ```
 
 When checking the `--verify` exit code from PowerShell (because it is a `WinExe`), use `Start-Process -Wait -PassThru`:
 
 ```powershell
-$p = Start-Process -FilePath ".\bin\Release\net9.0-windows\WinArcherPet.exe" -ArgumentList "--verify" -Wait -PassThru -NoNewWindow
+$p = Start-Process -FilePath ".\WinArcherPet\bin\Release\net9.0-windows\WinArcherPet.exe" -ArgumentList "--verify" -Wait -PassThru -NoNewWindow
 Write-Output "VERIFY_EXIT:$($p.ExitCode)"
 ```
 

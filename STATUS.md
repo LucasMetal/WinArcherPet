@@ -14,7 +14,9 @@
 - Replaced WinForms `ContextMenuStrip` with shared WPF [PetContextMenu.cs](Windows/PetContextMenu.cs) (reused by [ArcherWindow.xaml.cs](Windows/ArcherWindow.xaml.cs) and [TrayIconManager.cs](TrayIconManager.cs)), and kept opt-in `--debug-menu` logging in [MenuDebugLog.cs](Interop/MenuDebugLog.cs) (for `App`, `PetContextMenu`, `ArcherWindow`, and `ArrowWindow` `WM_DPICHANGED`). Tray menu opens via `OpenAtCursor()`; archer menu calls `SetForegroundWindow(archerHwnd)` strictly before `OpenForTarget(this)` so it opens cleanly and dismisses on outside clicks.
 - Prevented self-shooting when hovering, clicking, or dragging on the archer: `ShouldSuppressClick(x, y)` drops clicks inside `_archerWindow` or while dragging synchronously in [GlobalMouseHook.cs](Interop/GlobalMouseHook.cs), and [App.xaml.cs](App.xaml.cs) blocks random shots, cancels random draws, and blocks `FireArrowAtScreenPoint` whenever the target is inside `_archerWindow`.
 - Guaranteed no arrows are shot while either menu is open: cancelled in-progress draws on menu open, checked `ShouldSuppressClick` synchronously in [GlobalMouseHook.cs](Interop/GlobalMouseHook.cs) (with a 200 ms post-close grace window), and blocked all spawns in `FireArrowAtScreenPoint` while a menu is open.
-- Verified Release and Debug builds (0 warnings, 0 errors) and `--verify` (exit code `0`).
+- Reorganized the repository into a flat 2-project .NET 9 solution ([WinArcherPet.sln](WinArcherPet.sln)) with `WinArcherPet/` (app moved via `git mv`) and `WinArcher.DocGen/` (deterministic offscreen WPF media generator referencing `WinArcherPet`, zero external NuGet packages).
+- Generated all 6 showcase visuals (`hero-demo.gif`, `window-physics.gif`, `archer-animations.gif`, `impact-closeup.png`, `context-menu.png`, `size-presets.png`) into `docs/media/`, added the regeneration recipe in [WinArcher.DocGen/README.md](WinArcher.DocGen/README.md), and embedded them in [README.md](README.md).
+- Verified Release and Debug builds of `WinArcherPet.sln` (0 warnings, 0 errors) and `--verify` (exit code `0`).
 
 ## Known Bugs / Open Issues
 - None currently open.
