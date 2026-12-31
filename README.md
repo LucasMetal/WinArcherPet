@@ -1,4 +1,4 @@
-# Windows Archer Desktop Pet
+# Windows Archer Pet
 
 A lightweight decorative desktop toy for Windows: a little cartoon archer who sits on your screen, looks around when bored, aims at your mouse pointer, and shoots arrows across your desktop at random intervals or whenever you click.
 
@@ -105,7 +105,9 @@ Right-click either the archer or the turquoise arrow icon in the system tray to 
   - **Lifetime**: `10s`, `30s` (default), `60s`, `Forever`
   - **Max Stuck**: `10`, `20` (default), `30`
   - **Clear Arrows**
-- **Reset Position** / **Exit**
+- **Reset Position**
+- **About...** (version, author, license, repository link, runtime/OS info)
+- **Exit**
 
 <p align="center">
   <img src="docs/media/size-presets.png" width="600" alt="Comparison of Small (75 DIP), Medium (96 DIP), and Large (128 DIP) archer sizes" />

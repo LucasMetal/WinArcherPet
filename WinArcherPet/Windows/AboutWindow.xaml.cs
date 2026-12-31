@@ -25,7 +25,7 @@ public partial class AboutWindow : Window
 
         string product = assembly.GetCustomAttribute<AssemblyProductAttribute>()?.Product
             ?? name.Name
-            ?? "WinArcherPet";
+            ?? "Windows Archer Pet";
         string description = assembly.GetCustomAttribute<AssemblyDescriptionAttribute>()?.Description
             ?? "A lightweight cartoon archer desktop pet for Windows.";
         string author = assembly.GetCustomAttribute<AssemblyCompanyAttribute>()?.Company

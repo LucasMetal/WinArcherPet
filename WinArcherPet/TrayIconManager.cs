@@ -29,7 +29,7 @@ public sealed class TrayIconManager : IDisposable
         _notifyIcon = new NotifyIcon
         {
             Icon = _icon,
-            Text = "WinArcherPet",
+            Text = "Windows Archer Pet",
             Visible = true
         };
 
@@ -52,7 +52,7 @@ public sealed class TrayIconManager : IDisposable
         }
 
         _menu.SyncState(state);
-        _notifyIcon.Text = state.IsPaused ? "WinArcherPet (Paused)" : "WinArcherPet";
+        _notifyIcon.Text = state.IsPaused ? "Windows Archer Pet (Paused)" : "Windows Archer Pet";
     }
 
     private static Icon CreateArrowTrayIcon()
