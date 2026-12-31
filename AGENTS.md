@@ -69,6 +69,7 @@ WinArcherPet uses a **two-tier transparent window model** operating in **Win32 p
 Run from the repository root:
 
 - **Default to Debug Builds:** Always use `dotnet build` (`Debug` configuration) during normal feature work, refactoring, and quick local checks to keep iteration fast.
+- **When to Run `--verify`:** Do not run `--verify` after every intermediate build. Run it once **before committing or cutting a release**, or when finishing changes to a covered area (DPI setup, arrow physics, `WindowTracker`, audio synthesis, `CharacterRegistry`/characters, `AppSettings`, `PetContextMenu`, or `AboutWindow`).
 - **When to Trigger a Release Publish Test:** Run `dotnet publish WinArcherPet/WinArcherPet.csproj -c Release -p:PublishProfile=Win64SingleFile` and verify the standalone `.exe` **before cutting a release**, or **whenever changes touch**:
   - Asset loading, embedded resources, or file/directory path resolution (which can behave differently inside a single-file bundle).
   - Timers, background threading, or animation loop pacing (where `Release` JIT optimizations can expose timing or race conditions).
@@ -115,6 +116,11 @@ Write-Output "VERIFY_EXIT:$($p.ExitCode)"
 4. Synthesized WAV bytes have valid `RIFF`/`WAVE`/`data` headers and non-zero PCM payloads.
 5. `CharacterRegistry` instantiates the archer, updates all `CharacterActivity` values (including a full `Reloading` sweep), returns finite spawn coordinates, and toggles `IProjectileVisual.SetEmbedded(true/false)`.
 6. `AppSettings` JSON round-trip preserves all fields.
+7. Spring-damper wobble (`ArrowEngine.StepWobbleSpring` / `ComputeWobbleImpulseDegPerSec`) swings on impact, settles to `0.0`, wakes on drag impulse, and re-settles.
+8. `WindowTracker.UpdateMotionAndShake` keeps shake energy at `0` for steady drags and large single-frame jumps, and shakes loose on rapid reversals.
+9. `WindowTracker` snapshot capture plus screen and desktop anchor evaluation return `AnchorStatus.Alive`.
+10. `PetContextMenu` constructs, syncs state snapshots, and closes cleanly.
+11. `AboutWindow` constructs, loads XAML, and populates version badge and repository link.
 
 ## Adding a New Character
 1. Create a class under `Characters/` implementing `ICharacterVisual` and a matching `IProjectileVisual` (with projectile tip strictly at `(0, 0)` pointing along `+X`, hiding tip when `SetEmbedded(true)`).
