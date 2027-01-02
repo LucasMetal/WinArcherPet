@@ -24,7 +24,8 @@ public static class Scenes
     [
         new("hero-demo", "gif", "Click-to-shoot arc, crack burst, wobble, and quiver reload", RenderHeroDemo),
         new("window-physics", "gif", "3-beat drag inertia wobble, Z-order occlusion, and shake-to-dislodge", RenderWindowPhysics),
-        new("archer-animations", "gif", "2x zoomed showcase of idle/bored, aim/draw/shoot, and quiver reload", RenderArcherAnimations),
+        new("bored-walking", "gif", "Bored side-to-side waypoint roaming, crisp stops, and shooting from new spots", RenderBoredWalking),
+        new("archer-animations", "gif", "2x zoomed showcase of idle/bored/walk, aim/draw/shoot, and quiver reload", RenderArcherAnimations),
         new("impact-closeup", "png", "3.2x macro comparison of impact burst vs. embedded puncture crack", RenderImpactCloseup),
         new("context-menu", "png", "Shared WPF context menu with expanded Arrows & Lifetime submenus", RenderContextMenu),
         new("size-presets", "png", "1:1 comparison of Small (75), Medium (96), and Large (128) DIP sizes", RenderSizePresets)
@@ -636,11 +637,289 @@ public static class Scenes
         pa.FallSpin = (170.0 + rng.NextDouble() * 110.0) * (rng.Next(2) == 0 ? -1.0 : 1.0);
     }
 
+    private static SceneResult RenderBoredWalking(SceneContext ctx)
+    {
+        const int width = 680;
+        const int height = 360;
+        const int totalFrames = 168; // 5.60 s at 30 fps
+        const double fps = 30.0;
+        const double dt = 1.0 / fps;
+
+        var stage = StageRenderer.BuildDesktopBackdrop(width, height, includeTaskbar: true);
+
+        var notesWin = StageRenderer.BuildMockAppWindow("Project Notes - Notepad", 265, 182, darkTheme: false);
+        Canvas.SetLeft(notesWin, 26);
+        Canvas.SetTop(notesWin, 48);
+        stage.Children.Add(notesWin);
+
+        var archer = CharacterRegistry.Create(ctx.CharacterId);
+        const double archerH = 96.0;
+        var (archerW, _) = CharacterStageSize(archer, archerH);
+        const double archerTop = 230.0; // taskbar top = 360 - 34 = 326
+        const double leftWaypointX = 384.0;
+        const double homeWaypointX = 468.0;
+        const double rightWaypointX = 552.0;
+
+        // Subtle patrol track and 3 waypoint markers just above the taskbar
+        double trackY = 321.0;
+        double leftCenterX = leftWaypointX + archerW * 0.5;
+        double homeCenterX = homeWaypointX + archerW * 0.5;
+        double rightCenterX = rightWaypointX + archerW * 0.5;
+        stage.Children.Add(new Line
+        {
+            X1 = leftCenterX,
+            Y1 = trackY,
+            X2 = rightCenterX,
+            Y2 = trackY,
+            Stroke = StageRenderer.CreateFrozenBrush("#38BDF8", 110),
+            StrokeThickness = 1.4,
+            StrokeDashArray = new DoubleCollection { 3, 3 }
+        });
+
+        foreach (var (cx, hex) in new[] { (leftCenterX, "#38BDF8"), (homeCenterX, "#5EEAD4"), (rightCenterX, "#38BDF8") })
+        {
+            var dot = new Ellipse
+            {
+                Width = 6,
+                Height = 6,
+                Fill = StageRenderer.CreateFrozenBrush(hex)
+            };
+            Canvas.SetLeft(dot, cx - 3.0);
+            Canvas.SetTop(dot, trackY - 3.0);
+            stage.Children.Add(dot);
+        }
+
+        var archerBox = WrapCharacter(archer, archerH);
+        Canvas.SetLeft(archerBox, homeWaypointX);
+        Canvas.SetTop(archerBox, archerTop);
+        stage.Children.Add(archerBox);
+
+        var overlayLayer = new Canvas { Width = width, Height = height };
+        stage.Children.Add(overlayLayer);
+
+        var arrowLayer = new Canvas { Width = width, Height = height };
+        stage.Children.Add(arrowLayer);
+
+        var cursorLayer = new Canvas { Width = width, Height = height };
+        stage.Children.Add(cursorLayer);
+
+        var badgeHost = new ContentControl();
+        Canvas.SetLeft(badgeHost, 16);
+        Canvas.SetTop(badgeHost, 12);
+        stage.Children.Add(badgeHost);
+
+        // Prime archer into calm resting pose facing left toward the desktop
+        for (int w = 0; w < 20; w++)
+        {
+            archer.Update(new CharacterRenderState(
+                Math.PI, FacingLeft: true, 0, 0, CharacterActivity.Idle, w * 0.05, w * 0.05, false));
+        }
+
+        var target = new Point(182, 136);
+        const double clickTime = 1.75;
+        const double drawDuration = 0.14;
+        const double recoilDuration = 0.18;
+        const double reloadDuration = 0.48;
+
+        double archerX = homeWaypointX;
+        double prevArcherX = homeWaypointX;
+        double walkPhase = 0.0;
+        double aimAngle = Math.PI;
+        bool shotFired = false;
+        var activeArrows = new List<SimArrow>();
+        var frames = new List<GifFrame>(totalFrames);
+
+        for (int f = 0; f < totalFrames; f++)
+        {
+            double t = f * dt;
+            string badgeText;
+            string badgeAccent;
+            CharacterActivity activity = CharacterActivity.Idle;
+            bool facingLeft = true;
+            double drawP = 0.0;
+            double recoilP = 0.0;
+            double reloadP = 0.0;
+            double walkAmt = 0.0;
+            double activityTime = t;
+            bool isBlinking = false;
+
+            double cursorX = 310.0;
+            double cursorY = 210.0;
+
+            if (t < 1.45)
+            {
+                badgeText = "1. Bored: Strolls to a Side Spot & Stops";
+                badgeAccent = "#38BDF8";
+
+                if (t < 0.30)
+                {
+                    archerX = homeWaypointX;
+                    facingLeft = true;
+                    activity = CharacterActivity.Idle;
+                    walkAmt = 0.0;
+                }
+                else if (t < 1.25)
+                {
+                    double p = (t - 0.30) / 0.95;
+                    archerX = StageRenderer.Lerp(homeWaypointX, leftWaypointX, p);
+                    facingLeft = true;
+                    activity = CharacterActivity.BoredWalk;
+                    walkAmt = 1.0;
+                }
+                else
+                {
+                    archerX = leftWaypointX;
+                    facingLeft = true;
+                    activity = CharacterActivity.Idle;
+                    walkAmt = 0.0;
+                }
+            }
+            else if (t < 3.15)
+            {
+                badgeText = "2. Stays Put & Shoots From New Spot";
+                badgeAccent = "#F4D35E";
+                archerX = leftWaypointX;
+                facingLeft = true;
+
+                if (t < clickTime)
+                {
+                    double cp = StageRenderer.SmoothStep((t - 1.45) / (clickTime - 1.45));
+                    cursorX = StageRenderer.Lerp(310.0, target.X, cp);
+                    cursorY = StageRenderer.Lerp(210.0, target.Y, cp);
+                }
+                else
+                {
+                    cursorX = target.X;
+                    cursorY = target.Y;
+                }
+
+                if (t >= clickTime && t < clickTime + drawDuration)
+                {
+                    activity = CharacterActivity.Drawing;
+                    drawP = (t - clickTime) / drawDuration;
+                    aimAngle = ComputeWorldAim(archer, archerX, archerTop, archerH, target);
+                }
+                else if (t >= clickTime + drawDuration && t < clickTime + drawDuration + recoilDuration)
+                {
+                    if (!shotFired)
+                    {
+                        shotFired = true;
+                        aimAngle = ComputeWorldAim(archer, archerX, archerTop, archerH, target);
+                        archer.Update(new CharacterRenderState(
+                            aimAngle, FacingLeft: true, 1.0, 0.0, CharacterActivity.Drawing, drawDuration, t, false));
+                        SpawnArrow(archer, archerX, archerTop, archerH, target, 505, activeArrows, arrowLayer);
+                    }
+                    activity = CharacterActivity.Recoil;
+                    recoilP = (t - (clickTime + drawDuration)) / recoilDuration;
+                }
+                else if (t >= clickTime + drawDuration + recoilDuration &&
+                         t < clickTime + drawDuration + recoilDuration + reloadDuration)
+                {
+                    activity = CharacterActivity.Reloading;
+                    reloadP = (t - (clickTime + drawDuration + recoilDuration)) / reloadDuration;
+                }
+                else if (t >= clickTime + drawDuration + recoilDuration + reloadDuration)
+                {
+                    activity = CharacterActivity.BoredLookRight;
+                    activityTime = t - (clickTime + drawDuration + recoilDuration + reloadDuration);
+                }
+            }
+            else
+            {
+                badgeText = "3. Crosses Straight to Other Side & Returns Home";
+                badgeAccent = "#2A9D8F";
+                cursorX = target.X;
+                cursorY = target.Y;
+
+                if (t < 4.45)
+                {
+                    double p = (t - 3.15) / 1.30;
+                    archerX = StageRenderer.Lerp(leftWaypointX, rightWaypointX, p);
+                    facingLeft = false;
+                    activity = CharacterActivity.BoredWalk;
+                    walkAmt = 1.0;
+                }
+                else if (t < 4.75)
+                {
+                    archerX = rightWaypointX;
+                    facingLeft = false;
+                    activity = CharacterActivity.Idle;
+                    isBlinking = t >= 4.52 && t <= 4.64;
+                    walkAmt = 0.0;
+                }
+                else if (t < 5.42)
+                {
+                    double p = (t - 4.75) / 0.67;
+                    archerX = StageRenderer.Lerp(rightWaypointX, homeWaypointX, p);
+                    facingLeft = true;
+                    activity = CharacterActivity.BoredWalk;
+                    walkAmt = 1.0;
+                }
+                else
+                {
+                    archerX = homeWaypointX;
+                    facingLeft = true;
+                    activity = CharacterActivity.Idle;
+                    walkAmt = 0.0;
+                }
+            }
+
+            if (walkAmt > 0.0)
+            {
+                double stepPx = Math.Abs(archerX - prevArcherX);
+                double logicalStep = (stepPx / Math.Max(1.0, archerW)) * archer.LogicalWidth;
+                walkPhase = (walkPhase + (logicalStep / 25.0) * (2.0 * Math.PI)) % (2.0 * Math.PI);
+            }
+            else
+            {
+                walkPhase = 0.0;
+            }
+            prevArcherX = archerX;
+
+            badgeHost.Content = StageRenderer.BuildPillBadge(badgeText, badgeAccent, 11.2);
+            Canvas.SetLeft(archerBox, archerX);
+
+            archer.Update(new CharacterRenderState(
+                aimAngle,
+                facingLeft,
+                drawP,
+                recoilP,
+                activity,
+                activityTime,
+                t,
+                isBlinking,
+                reloadP,
+                walkPhase,
+                walkAmt));
+
+            double loopFade = t >= 5.20 ? 1.0 - Math.Clamp((t - 5.20) / 0.32, 0.0, 1.0) : 1.0;
+            UpdateSimArrows(activeArrows, dt, loopFade);
+
+            overlayLayer.Children.Clear();
+            if (t >= clickTime && t < clickTime + 0.35)
+            {
+                overlayLayer.Children.Add(StageRenderer.BuildClickRipple(target.X, target.Y, (t - clickTime) / 0.35));
+            }
+
+            cursorLayer.Children.Clear();
+            cursorLayer.Children.Add(StageRenderer.BuildCursor(cursorX, cursorY));
+
+            byte[] bgra = StageRenderer.RenderFrameBgra(stage, width, height);
+            int delayCs = (f % 3 == 2) ? 4 : 3;
+            frames.Add(new GifFrame(bgra, delayCs));
+        }
+
+        string outPath = System.IO.Path.Combine(ctx.OutputDir, "bored-walking.gif");
+        var encoded = GifEncoder.SaveAnimatedGif(outPath, width, height, frames);
+        MaybeWritePreview(ctx, "bored-walking.png", width, height, encoded, [22, 62, 114, 148]);
+        return new SceneResult(outPath, width, height, frames.Count);
+    }
+
     private static SceneResult RenderArcherAnimations(SceneContext ctx)
     {
         const int width = 660;
         const int height = 260;
-        const int totalFrames = 120; // 4.80 s at 25 fps
+        const int totalFrames = 150; // 6.00 s at 25 fps
         const double fps = 25.0;
         const double dt = 1.0 / fps;
 
@@ -655,9 +934,10 @@ public static class Scenes
         var card2Archer = CharacterRegistry.Create(ctx.CharacterId);
         var card3Archer = CharacterRegistry.Create(ctx.CharacterId);
 
-        var (card1, sub1) = BuildShowcaseCard("Idle & Bored", "#38BDF8", card1Archer, 148);
-        var (card2, sub2) = BuildShowcaseCard("Aim, Draw & Shoot", "#F4D35E", card2Archer, 148);
-        var (card3, sub3) = BuildShowcaseCard("Quiver Reload", "#2A9D8F", card3Archer, 148);
+        var (card1, sub1, card1Box, card1BaseLeft) = BuildShowcaseCard("Idle & Bored", "#38BDF8", card1Archer, 148);
+        var (card2, sub2, _, _) = BuildShowcaseCard("Aim, Draw & Shoot", "#F4D35E", card2Archer, 148);
+        var (card3, sub3, _, _) = BuildShowcaseCard("Quiver Reload", "#2A9D8F", card3Archer, 148);
+        var (card1W, _) = CharacterStageSize(card1Archer, 148);
 
         Canvas.SetLeft(card1, 14);
         Canvas.SetTop(card1, 14);
@@ -676,53 +956,121 @@ public static class Scenes
         card2Arrow.SetVisible(false);
         card2Canvas.Children.Add(card2Arrow.RootCanvas);
 
+        double prevC1Offset = 0.0;
+        double c1WalkPhase = 0.0;
         var frames = new List<GifFrame>(totalFrames);
 
         for (int f = 0; f < totalFrames; f++)
         {
             double t = f * dt;
 
-            // Card 1: Idle & Bored cycle
+            // Card 1: Idle, Bored & Walk cycle (6.00 s)
             CharacterActivity c1Act;
             double c1ActTime;
             string c1Caption;
-            bool c1Blink = t >= 0.45 && t <= 0.57;
-            if (t < 1.1)
+            bool c1Blink = t >= 0.42 && t <= 0.54;
+            bool c1FacingLeft = false;
+            double c1OffsetX = 0.0;
+            double c1WalkAmt = 0.0;
+            if (t < 0.85)
             {
                 c1Act = CharacterActivity.Idle;
                 c1ActTime = t;
                 c1Caption = "Breathing & blinking";
             }
-            else if (t < 1.6)
+            else if (t < 1.35)
             {
                 c1Act = CharacterActivity.BoredLookLeft;
-                c1ActTime = t - 1.1;
+                c1ActTime = t - 0.85;
                 c1Caption = "Looking left";
             }
-            else if (t < 2.1)
+            else if (t < 1.85)
             {
                 c1Act = CharacterActivity.BoredLookRight;
-                c1ActTime = t - 1.6;
+                c1ActTime = t - 1.35;
                 c1Caption = "Looking right";
             }
-            else if (t < 3.3)
+            else if (t < 2.70)
             {
                 c1Act = CharacterActivity.BoredFootTap;
-                c1ActTime = t - 2.1;
+                c1ActTime = t - 1.85;
                 c1Caption = "Foot tapping";
+            }
+            else if (t < 3.75)
+            {
+                c1Act = CharacterActivity.BoredYawn;
+                c1ActTime = t - 2.70;
+                c1Caption = "Yawning";
+            }
+            else if (t < 4.65)
+            {
+                double p = (t - 3.75) / 0.90;
+                c1OffsetX = StageRenderer.Lerp(0.0, 18.0, p);
+                c1FacingLeft = false;
+                c1Act = CharacterActivity.BoredWalk;
+                c1ActTime = t - 3.75;
+                c1WalkAmt = 1.0;
+                c1Caption = "Walking side-to-side";
+            }
+            else if (t < 4.90)
+            {
+                c1OffsetX = 18.0;
+                c1FacingLeft = false;
+                c1Act = CharacterActivity.Idle;
+                c1ActTime = t - 4.65;
+                c1WalkAmt = 0.0;
+                c1Caption = "Walking side-to-side";
+            }
+            else if (t < 5.80)
+            {
+                double p = (t - 4.90) / 0.90;
+                c1OffsetX = StageRenderer.Lerp(18.0, 0.0, p);
+                c1FacingLeft = true;
+                c1Act = CharacterActivity.BoredWalk;
+                c1ActTime = t - 4.90;
+                c1WalkAmt = 1.0;
+                c1Caption = "Walking side-to-side";
             }
             else
             {
-                c1Act = CharacterActivity.BoredYawn;
-                c1ActTime = t - 3.3;
-                c1Caption = "Yawning";
+                c1OffsetX = 0.0;
+                c1FacingLeft = false;
+                c1Act = CharacterActivity.Idle;
+                c1ActTime = t - 5.80;
+                c1WalkAmt = 0.0;
+                c1Caption = "Breathing & blinking";
             }
-            sub1.Text = c1Caption;
-            card1Archer.Update(new CharacterRenderState(0.0, FacingLeft: false, 0, 0, c1Act, c1ActTime, t, c1Blink));
 
-            // Card 2: Two Aim / Draw / Recoil cycles at different angles
-            double c2Cycle = t % 2.4;
-            double c2Aim = t < 2.4 ? -0.45 : 0.12;
+            if (c1WalkAmt > 0.0)
+            {
+                double step = Math.Abs(c1OffsetX - prevC1Offset);
+                double logicalStep = (step / Math.Max(1.0, card1W)) * card1Archer.LogicalWidth;
+                c1WalkPhase = (c1WalkPhase + (logicalStep / 25.0) * (2.0 * Math.PI)) % (2.0 * Math.PI);
+            }
+            else
+            {
+                c1WalkPhase = 0.0;
+            }
+            prevC1Offset = c1OffsetX;
+            Canvas.SetLeft(card1Box, card1BaseLeft + c1OffsetX);
+
+            sub1.Text = c1Caption;
+            card1Archer.Update(new CharacterRenderState(
+                0.0,
+                c1FacingLeft,
+                0,
+                0,
+                c1Act,
+                c1ActTime,
+                t,
+                c1Blink,
+                0.0,
+                c1WalkPhase,
+                c1WalkAmt));
+
+            // Card 2: Two Aim / Draw / Recoil cycles at different angles (3.0 s each)
+            double c2Cycle = t % 3.0;
+            double c2Aim = t < 3.0 ? -0.45 : 0.12;
             CharacterActivity c2Act;
             double c2Draw = 0.0;
             double c2Recoil = 0.0;
@@ -740,10 +1088,10 @@ public static class Scenes
                 c2Caption = "Drawing bowstring";
                 card2Arrow.SetVisible(false);
             }
-            else if (c2Cycle < 1.95)
+            else if (c2Cycle < 2.10)
             {
                 c2Act = CharacterActivity.Recoil;
-                c2Recoil = (c2Cycle - 1.45) / 0.50;
+                c2Recoil = (c2Cycle - 1.45) / 0.65;
                 c2Caption = "Release & recoil";
 
                 double elapsed = c2Cycle - 1.45;
@@ -766,11 +1114,11 @@ public static class Scenes
             sub2.Text = c2Caption;
             card2Archer.Update(new CharacterRenderState(c2Aim, FacingLeft: false, c2Draw, c2Recoil, c2Act, c2Cycle, t, false));
 
-            // Card 3: 3-phase Quiver Reload loop (twice over 4.8s)
-            double c3Cycle = t % 2.4;
-            if (c3Cycle < 1.8)
+            // Card 3: 3-phase Quiver Reload loop (twice over 6.0 s)
+            double c3Cycle = t % 3.0;
+            if (c3Cycle < 2.1)
             {
-                double rp = c3Cycle / 1.8;
+                double rp = c3Cycle / 2.1;
                 sub3.Text = rp < 0.28 ? "1. Reach to quiver"
                     : rp < 0.60 ? "2. Pull arrow out"
                     : "3. Nock on string";
@@ -779,7 +1127,7 @@ public static class Scenes
             else
             {
                 sub3.Text = "Ready!";
-                card3Archer.Update(new CharacterRenderState(-0.15, FacingLeft: false, 0, 0, CharacterActivity.Aiming, c3Cycle - 1.8, t, false, 0.0));
+                card3Archer.Update(new CharacterRenderState(-0.15, FacingLeft: false, 0, 0, CharacterActivity.Aiming, c3Cycle - 2.1, t, false, 0.0));
             }
 
             byte[] bgra = StageRenderer.RenderFrameBgra(stage, width, height);
@@ -788,11 +1136,11 @@ public static class Scenes
 
         string outPath = System.IO.Path.Combine(ctx.OutputDir, "archer-animations.gif");
         var encoded = GifEncoder.SaveAnimatedGif(outPath, width, height, frames);
-        MaybeWritePreview(ctx, "archer-animations.png", width, height, encoded, [18, 42, 72, 98]);
+        MaybeWritePreview(ctx, "archer-animations.png", width, height, encoded, [26, 55, 80, 110]);
         return new SceneResult(outPath, width, height, frames.Count);
     }
 
-    private static (Border Card, TextBlock Subtitle) BuildShowcaseCard(
+    private static (Border Card, TextBlock Subtitle, Viewbox CharacterBox, double BaseCharLeft) BuildShowcaseCard(
         string title,
         string accentHex,
         ICharacterVisual character,
@@ -806,8 +1154,9 @@ public static class Scenes
         canvas.Children.Add(badge);
 
         var (cw, _) = CharacterStageSize(character, charHeight);
+        double baseCharLeft = (204 - cw) * 0.5;
         var viewbox = WrapCharacter(character, charHeight);
-        Canvas.SetLeft(viewbox, (204 - cw) * 0.5);
+        Canvas.SetLeft(viewbox, baseCharLeft);
         Canvas.SetTop(viewbox, 48);
         canvas.Children.Add(viewbox);
 
@@ -834,7 +1183,7 @@ public static class Scenes
             Child = canvas
         };
 
-        return (card, subtitle);
+        return (card, subtitle, viewbox, baseCharLeft);
     }
 
     private static SceneResult RenderImpactCloseup(SceneContext ctx)
@@ -933,7 +1282,7 @@ public static class Scenes
     private static SceneResult RenderContextMenu(SceneContext ctx)
     {
         const int width = 640;
-        const int height = 430;
+        const int height = 450;
 
         var stage = StageRenderer.BuildDesktopBackdrop(width, height, includeTaskbar: true);
 
@@ -941,7 +1290,7 @@ public static class Scenes
         archer.Update(new CharacterRenderState(0.0, FacingLeft: false, 0, 0, CharacterActivity.Idle, 0.2, 0.2, false));
         var archerBox = WrapCharacter(archer, 118.0);
         Canvas.SetLeft(archerBox, 38);
-        Canvas.SetTop(archerBox, 268);
+        Canvas.SetTop(archerBox, 288);
         stage.Children.Add(archerBox);
 
         var dummyCallbacks = new MenuCallbacks

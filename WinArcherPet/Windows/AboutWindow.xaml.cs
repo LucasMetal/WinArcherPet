@@ -27,7 +27,7 @@ public partial class AboutWindow : Window
             ?? name.Name
             ?? "Windows Archer Pet";
         string description = assembly.GetCustomAttribute<AssemblyDescriptionAttribute>()?.Description
-            ?? "A lightweight cartoon archer desktop pet for Windows.";
+            ?? "A lightweight cartoon archer desktop pet for Windows that roams, aims, and shoots arrows across your screen.";
         string author = assembly.GetCustomAttribute<AssemblyCompanyAttribute>()?.Company
             ?? "Lucas G. Devescovi";
         string copyright = assembly.GetCustomAttribute<AssemblyCopyrightAttribute>()?.Copyright

@@ -1,7 +1,8 @@
 # Status - WinArcherPet
-- **Last updated:** 2026-12-31
+- **Last updated:** 2027-01-02
 
 ## Current State
+- Added bored waypoint walking (commit `b77e5f7`): hip-pivoted procedural walk cycle in [IndianArcherVisual.cs](WinArcherPet/Characters/IndianArcherVisual.cs), 3-zone monitor-clamped waypoint roaming with crisp stops and hover-pause in [App.xaml.cs](WinArcherPet/App.xaml.cs), `MonitorFromPoint`/`GetMonitorInfo` helper in [NativeMethods.cs](WinArcherPet/Interop/NativeMethods.cs), and the `Walk When Bored` toggle (default on) in [AppSettings.cs](WinArcherPet/Settings/AppSettings.cs) and [PetContextMenu.cs](WinArcherPet/Windows/PetContextMenu.cs). Generated `bored-walking.gif`, updated `archer-animations.gif` and `context-menu.png` in `docs/media/`, and refreshed [README.md](README.md) and About descriptions.
 - Drag inertia wobble is now clearly visible (stronger `ComputeWobbleImpulseDegPerSec` in [ArrowEngine.cs](Simulation/ArrowEngine.cs)), and `window-physics.gif` was regenerated with diagonal drags (commit `8039ea9`).
 - Fixed audio going silent after sleep/hibernation in [SoundEffects.cs](Audio/SoundEffects.cs) and [App.xaml.cs](App.xaml.cs) by resetting `MediaPlayer` pools on `Enabled` toggles, `MediaFailed` (throttled), `DisplaySettingsChanged`, and `PowerModeChanged` (suspend, resume, and 4s post-resume retry).
 - Fixed the display-wake re-entrancy crash in [ArrowEngine.cs](Simulation/ArrowEngine.cs) (committed as `c44ff1e`).

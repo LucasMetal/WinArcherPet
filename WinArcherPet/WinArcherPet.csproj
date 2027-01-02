@@ -16,7 +16,7 @@
     <InformationalVersion Condition="'$(Configuration)' == 'Debug'">$(Version)-dev</InformationalVersion>
     <Product>Windows Archer Pet</Product>
     <AssemblyTitle>Windows Archer Pet</AssemblyTitle>
-    <Description>A lightweight cartoon archer desktop pet for Windows.</Description>
+    <Description>A lightweight cartoon archer desktop pet for Windows that roams, aims, and shoots arrows across your screen.</Description>
     <Authors>Lucas G. Devescovi</Authors>
     <Copyright>Copyright © 2026 Lucas G. Devescovi</Copyright>
     <RepositoryUrl>https://github.com/LucasMetal/WinArcherPet</RepositoryUrl>

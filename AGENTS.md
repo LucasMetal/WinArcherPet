@@ -35,10 +35,10 @@ WinArcherPet uses a **two-tier transparent window model** operating in **Win32 p
 4. **Character & Projectile Abstraction**
    - [WinArcherPet/Characters/ICharacterVisual.cs](WinArcherPet/Characters/ICharacterVisual.cs) defines `ICharacterVisual`, `IProjectileVisual`, `CharacterActivity`, and `CharacterRenderState`.
    - [WinArcherPet/Characters/CharacterRegistry.cs](WinArcherPet/Characters/CharacterRegistry.cs) registers available characters and drives both the archer context menu and tray menu.
-   - [WinArcherPet/Characters/IndianArcherVisual.cs](WinArcherPet/Characters/IndianArcherVisual.cs) implements the default cartoon archer (`110 x 120` logical canvas, bow shoulder at `(56, 66)`, brown quiver pouch mouth at `(18, 61)` tilted at `+68 deg`, 3-phase quiver reload animation).
+   - [WinArcherPet/Characters/IndianArcherVisual.cs](WinArcherPet/Characters/IndianArcherVisual.cs) implements the default cartoon archer (`110 x 120` logical canvas, bow shoulder at `(56, 66)`, brown quiver pouch mouth at `(18, 61)` tilted at `+68 deg`, 3-phase quiver reload animation, and hip-pivoted procedural walking that resets strictly to zero at rest).
 
 5. **Loop, Audio & Persistence**
-   - [WinArcherPet/App.xaml.cs](WinArcherPet/App.xaml.cs) runs the `Stopwatch`-timed `CompositionTarget.Rendering` loop (delta clamped `<= 0.1 s`), single-instance `Mutex`, random/click shot state machine (`ClickDraw = 0.14 s`, `RandomDraw = 0.30 s`, `Recoil = 0.18 s`, `Reload = 0.48 s`), bored idle cycle (`4.5 s` threshold), blinking, and `--verify` self-test mode.
+   - [WinArcherPet/App.xaml.cs](WinArcherPet/App.xaml.cs) runs the `Stopwatch`-timed `CompositionTarget.Rendering` loop (delta clamped `<= 0.1 s`), single-instance `Mutex`, random/click shot state machine (`ClickDraw = 0.14 s`, `RandomDraw = 0.30 s`, `Recoil = 0.18 s`, `Reload = 0.48 s`), bored idle cycle (`4.5 s` threshold), 3-zone bored waypoint roaming clamped to the current monitor's work area (`MonitorFromPoint` / `GetMonitorInfo`), blinking, and `--verify` self-test mode.
    - [WinArcherPet/Audio/SoundEffects.cs](WinArcherPet/Audio/SoundEffects.cs) synthesizes 44.1 kHz 16-bit mono PCM WAV files (`bow_release.wav`, `arrow_stick.wav`, `arrow_pop.wav`) into `%LOCALAPPDATA%\WinArcherPet\sounds\` and plays them through pooled `MediaPlayer` instances (disabled by default).
    - [WinArcherPet/Settings/AppSettings.cs](WinArcherPet/Settings/AppSettings.cs) stores JSON settings (including physical pixel `WindowLeft` / `WindowTop`) at `%LOCALAPPDATA%\WinArcherPet\settings.json`.
 
@@ -122,6 +122,7 @@ Write-Output "VERIFY_EXIT:$($p.ExitCode)"
 9. `WindowTracker` snapshot capture plus screen and desktop anchor evaluation return `AnchorStatus.Alive`.
 10. `PetContextMenu` constructs, syncs state snapshots, and closes cleanly.
 11. `AboutWindow` constructs, loads XAML, and populates version badge and repository link.
+12. Monitor horizontal patrol bounds clamping (`ComputeMonitorHorizontalBoundsPx`), 3-zone waypoint selection (`PickNextWalkTargetPx`), live `TryGetMonitorBoundsForPointPx`, and bored-walk streak scheduling (`ShouldRollBoredWalk`).
 
 ## Adding a New Character
 1. Create a class under `Characters/` implementing `ICharacterVisual` and a matching `IProjectileVisual` (with projectile tip strictly at `(0, 0)` pointing along `+X`, hiding tip when `SetEmbedded(true)`).

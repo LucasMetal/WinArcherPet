@@ -1,6 +1,6 @@
 # Windows Archer Pet
 
-A lightweight decorative desktop toy for Windows: a little cartoon archer who sits on your screen, looks around when bored, aims at your mouse pointer, and shoots arrows across your desktop at random intervals or whenever you click.
+A lightweight decorative desktop toy for Windows: a little cartoon archer who sits on your screen, looks around and strolls a little to each side when bored, aims at your mouse pointer, and shoots arrows across your desktop at random intervals or whenever you click.
 
 Mainly an experiment for testing Google Antigravity. Not a single line of code was given... :P
 
@@ -17,11 +17,18 @@ Arrows anchor to open Windows windows, follow them with spring-damper inertia wo
   <img src="docs/media/window-physics.gif" width="680" alt="Window physics demo: drag inertia wobble, Z-order occlusion, and shake to dislodge" />
 </p>
 
-### Character Animations & Quiver Reload
-Zoomed view of the bored idle cycle (breathing, blinking, looking around, foot-tapping, yawning), aiming/drawing/recoil, and the 3-phase quiver reload animation.
+### Bored Walking & Waypoint Roaming
+When idle, the archer strolls at a steady pace to either side of his home spot, stops sharply and stays put at the new location (aiming, shooting, and reloading right from where he stands), and later wanders back home or crosses straight over to the opposite side, clamped within the current monitor's work area.
 
 <p align="center">
-  <img src="docs/media/archer-animations.gif" width="660" alt="Archer animations: idle and bored cycle, aim/draw/shoot, and quiver reload" />
+  <img src="docs/media/bored-walking.gif" width="680" alt="Bored walking demo: strolling to a side spot, staying put to shoot and reload, crossing to the other side, and returning home" />
+</p>
+
+### Character Animations & Quiver Reload
+Zoomed view of the bored idle cycle (breathing, blinking, looking around, foot-tapping, yawning, and walking side-to-side), aiming/drawing/recoil, and the 3-phase quiver reload animation.
+
+<p align="center">
+  <img src="docs/media/archer-animations.gif" width="660" alt="Archer animations: idle, bored, and walking cycle, aim/draw/shoot, and quiver reload" />
 </p>
 
 ### Impact Burst & Screen Cracks
@@ -32,7 +39,8 @@ Macro comparison showing the golden 3-line spark burst and wobble frame on impac
 </p>
 
 ## Features
-- **Cartoon desktop archer**: sits above other windows (always on top), blinks, breathes, taps his foot, looks left/right, and occasionally yawns when idle.
+- **Cartoon desktop archer**: sits above other windows (always on top), blinks, breathes, taps his foot, looks left/right, yawns, and strolls side-to-side when idle.
+- **Bored waypoint roaming**: patrols left and right around his placed home spot within the current monitor's work area, hangs out and shoots from the new spot, crosses directly between sides, pauses if hovered so clicking or dragging stays effortless, and always saves the user's home anchor rather than mid-walk offsets.
 - **Random & click-triggered shots**: shoots automatically at random intervals aimed at your cursor, and responds immediately to left-clicks anywhere on Windows (skipping hovers, clicks, and drags on the archer, and pausing while either context menu is open).
 - **Window interaction**: arrows anchor to open Windows windows, move with them (with cross-DPI offset scaling), hide and reappear when occluded by other windows, wobble from inertia when dragged, and pop loose if shaken violently, closed, minimized, or resized past the impact point.
 - **Sticking arrows, screen cracks & falling physics**: arrows arc smoothly onto the target point, hide their arrowhead on impact, leave a small rupture/crack with an impact spark burst, wobble briefly, stay visible for a configurable duration (default 30 seconds, or forever), and pop loose to fall off the screen when expiring, evicted (default cap 20), or cleared.
@@ -64,7 +72,7 @@ Run the app:
 .\WinArcherPet\bin\Release\net10.0-windows\WinArcherPet.exe
 ```
 
-Run the headless self-test suite (checks DPI awareness, multi-monitor ballistic accuracy, spring wobble physics, shake detection, WAV synthesis, character/reload updates, menu construction, and settings round-trip):
+Run the headless self-test suite (checks DPI awareness, multi-monitor ballistic accuracy, spring wobble physics, shake detection, WAV synthesis, character/reload/walk updates, monitor patrol bounds and bored waypoint selection, menu construction, and settings round-trip):
 
 ```powershell
 .\WinArcherPet\bin\Release\net10.0-windows\WinArcherPet.exe --verify
@@ -101,6 +109,7 @@ Right-click either the archer or the turquoise arrow icon in the system tray to 
 - **Pause / Resume** (also triggered by double-clicking the tray icon)
 - **Shoot on Click** (on/off)
 - **Random Shooting** (on/off)
+- **Walk When Bored** (on/off, on by default)
 - **Sound** (on/off, off by default)
 - **Shot Frequency**: `Calm` (10 to 22 s), `Normal` (4 to 12 s), `Frequent` (1.5 to 5 s)
 - **Size**: `Small` (75 DIP), `Medium` (96 DIP, default), `Large` (128 DIP)

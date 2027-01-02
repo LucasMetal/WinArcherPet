@@ -80,7 +80,7 @@
                     </StackPanel>
 
                     <TextBlock x:Name="DescriptionText"
-                               Text="A lightweight cartoon archer desktop pet for Windows."
+                               Text="A lightweight cartoon archer desktop pet for Windows that roams, aims, and shoots arrows across your screen."
                                FontSize="12.5"
                                Foreground="#FF5A4A3E"
                                TextWrapping="Wrap"
