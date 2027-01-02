@@ -71,7 +71,19 @@ public partial class App : Application
     // Bored & blink state
     private CharacterActivity _boredActivity = CharacterActivity.Idle;
     private double _boredActivityTime;
-    private double _boredNextSwitchTime = 3.5;
+    private double _boredNextSwitchTime = 2.2;
+    private bool _wasBored = true;
+    private int _boredSwitchesSinceWalk;
+
+    // Waypoint walk state
+    private double _homeLeftPx;
+    private double _walkCurrentLeftPx;
+    private int _lastAppliedLeftPx;
+    private double _walkTargetLeftPx;
+    private double _walkPhaseRad;
+    private double _walkAmount;
+    private double _walkCooldownTimer;
+    private double _walkHoverElapsed;
 
     private bool _isBlinking;
     private double _blinkTimer = 3.0;
@@ -137,6 +149,7 @@ public partial class App : Application
             TogglePause = TogglePause,
             ToggleShootOnClick = ToggleShootOnClick,
             ToggleRandomShooting = ToggleRandomShooting,
+            ToggleWalkWhenBored = ToggleWalkWhenBored,
             ToggleSound = ToggleSound,
             SetFrequency = SetFrequency,
             SetSizePreset = SetSizePreset,
@@ -170,6 +183,13 @@ public partial class App : Application
         else
         {
             _archerWindow.ClampToVirtualScreen();
+        }
+
+        if (_archerWindow.TryGetPositionPx(out int initLeftPx, out _))
+        {
+            _homeLeftPx = initLeftPx;
+            _walkCurrentLeftPx = initLeftPx;
+            _lastAppliedLeftPx = initLeftPx;
         }
 
         _mouseHook = new GlobalMouseHook(Dispatcher);
@@ -218,6 +238,7 @@ public partial class App : Application
         }
 
         _timeSinceLastShot += dt;
+        _walkCooldownTimer = Math.Max(0.0, _walkCooldownTimer - dt);
         UpdateBlink(dt);
         UpdateBoredCycle(dt);
 
@@ -227,7 +248,8 @@ public partial class App : Application
             return;
         }
 
-        Point aimTargetScreenPx = GetCurrentCursorScreenPx();
+        Point cursorScreenPx = GetCurrentCursorScreenPx();
+        Point aimTargetScreenPx = cursorScreenPx;
         if (_isDrawing && _isClickShot)
         {
             aimTargetScreenPx = _clickTargetScreenPx;
@@ -235,14 +257,24 @@ public partial class App : Application
 
         if (_settings.RandomShooting && !_isDrawing && !_isRecoiling && !_isReloading && !_archerWindow.IsDragging && !IsAnyOwnMenuOpen && !IsPointOnArcher(aimTargetScreenPx))
         {
-            _nextRandomShotTimer -= dt;
-            if (_nextRandomShotTimer <= 0.0)
+            if (_boredActivity == CharacterActivity.BoredWalk)
             {
-                StartRandomShot();
+                // Let him finish walking to his new spot, then shoot from there shortly after arriving.
+                _nextRandomShotTimer = Math.Max(0.75, _nextRandomShotTimer - dt);
+            }
+            else
+            {
+                _nextRandomShotTimer -= dt;
+                if (_nextRandomShotTimer <= 0.0)
+                {
+                    StartRandomShot();
+                }
             }
         }
 
         bool isAimingActive = _isDrawing || _isRecoiling || _isReloading || _timeSinceLastShot < IdleBoredThresholdSeconds;
+
+        UpdateWalk(dt, character, cursorScreenPx, isAimingActive);
 
         if (isAimingActive && _archerWindow.TryGetScreenPointForLocal(
                 new Point(character.LogicalWidth * 0.5, character.LogicalHeight * 0.55),
@@ -320,7 +352,9 @@ public partial class App : Application
             ActivityTime: _boredActivityTime,
             TotalTime: _totalTime,
             IsBlinking: _isBlinking,
-            ReloadProgress: reloadProgress));
+            ReloadProgress: reloadProgress,
+            WalkPhase: _walkPhaseRad,
+            WalkAmount: _walkAmount));
     }
 
     // Shooting is currently paused while either own menu is open (including cancelling
@@ -332,6 +366,7 @@ public partial class App : Application
     {
         _isMenuOpenFlag = true;
         ArrowWindow.SuppressDpiChange = true;
+        StopWalkInPlace();
         if (_isDrawing)
         {
             _isDrawing = false;
@@ -377,6 +412,7 @@ public partial class App : Application
 
         _clickCooldownTimer = ClickCooldownSeconds;
         _clickTargetScreenPx = new Point(screenX, screenY);
+        StopWalkInPlace();
         _isClickShot = true;
         _isDrawing = true;
         _isRecoiling = false;
@@ -389,6 +425,7 @@ public partial class App : Application
 
     private void StartRandomShot()
     {
+        StopWalkInPlace();
         _isClickShot = false;
         _isDrawing = true;
         _isRecoiling = false;
@@ -450,10 +487,39 @@ public partial class App : Application
         }
     }
 
+    internal static bool ShouldRollBoredWalk(int boredSwitchesSinceWalk, Random rng)
+    {
+        if (boredSwitchesSinceWalk >= 2)
+        {
+            return true;
+        }
+
+        int threshold = boredSwitchesSinceWalk == 0 ? 48 : 75;
+        return rng.Next(100) < threshold;
+    }
+
     private void UpdateBoredCycle(double dt)
     {
         _boredActivityTime += dt;
         if (_timeSinceLastShot < IdleBoredThresholdSeconds)
+        {
+            _wasBored = false;
+            _boredActivity = CharacterActivity.Idle;
+            _boredActivityTime = 0.0;
+            return;
+        }
+
+        if (!_wasBored)
+        {
+            _wasBored = true;
+            _boredActivity = CharacterActivity.Idle;
+            _boredActivityTime = 0.0;
+            _boredNextSwitchTime = 0.9 + _rng.NextDouble() * 0.7;
+            return;
+        }
+
+        // Let an active walk finish at its target waypoint rather than cutting it short on the bored timer.
+        if (_boredActivity == CharacterActivity.BoredWalk)
         {
             return;
         }
@@ -461,25 +527,297 @@ public partial class App : Application
         if (_boredActivityTime >= _boredNextSwitchTime)
         {
             _boredActivityTime = 0.0;
-            _boredNextSwitchTime = 3.0 + _rng.NextDouble() * 2.2;
+            _boredNextSwitchTime = 2.6 + _rng.NextDouble() * 1.8;
+
+            bool canTryWalk = _settings.WalkWhenBored &&
+                              _walkCooldownTimer <= 0.0 &&
+                              _archerWindow is not null &&
+                              !_archerWindow.IsDragging &&
+                              !IsAnyOwnMenuOpen &&
+                              !IsPointOnArcher(GetCurrentCursorScreenPx());
+            if (canTryWalk)
+            {
+                if (ShouldRollBoredWalk(_boredSwitchesSinceWalk, _rng) && TryStartBoredWalk())
+                {
+                    _boredSwitchesSinceWalk = 0;
+                    _boredActivity = CharacterActivity.BoredWalk;
+                    return;
+                }
+
+                _boredSwitchesSinceWalk++;
+            }
+
             _boredActivity = PickNextBoredActivity();
         }
+    }
+
+    private void StopWalkInPlace()
+    {
+        if (_boredActivity == CharacterActivity.BoredWalk)
+        {
+            _boredActivity = CharacterActivity.Idle;
+            _boredActivityTime = 0.0;
+            _boredNextSwitchTime = 3.0 + _rng.NextDouble() * 2.2;
+            _walkHoverElapsed = 0.0;
+        }
+    }
+
+    private bool TryStartBoredWalk()
+    {
+        if (_archerWindow is null || !_archerWindow.TryGetRectPx(out var rect))
+        {
+            return false;
+        }
+
+        var (minLeft, maxLeft) = GetPatrolMonitorBoundsPx(_homeLeftPx, rect.Top, rect.Width);
+        double target = PickNextWalkTargetPx(rect.Left, _homeLeftPx, rect.Width, minLeft, maxLeft, _rng);
+        if (Math.Abs(target - rect.Left) < 12.0)
+        {
+            return false;
+        }
+
+        if (MenuDebugLog.Enabled)
+        {
+            MenuDebugLog.Write($"BoredWalk start: left={rect.Left} -> target={target:F1} home={_homeLeftPx:F1} bounds=[{minLeft},{maxLeft}]");
+        }
+
+        _walkCurrentLeftPx = rect.Left;
+        _lastAppliedLeftPx = rect.Left;
+        _walkTargetLeftPx = target;
+        _walkHoverElapsed = 0.0;
+        _facingLeft = target < rect.Left;
+        return true;
+    }
+
+    private void UpdateWalk(double dt, ICharacterVisual character, Point cursorScreenPx, bool isAimingActive)
+    {
+        if (_archerWindow is null)
+        {
+            return;
+        }
+
+        if (_boredActivity == CharacterActivity.BoredWalk &&
+            !isAimingActive &&
+            !_archerWindow.IsDragging &&
+            !IsAnyOwnMenuOpen &&
+            _settings.WalkWhenBored &&
+            _archerWindow.TryGetRectPx(out var rect))
+        {
+            if (Math.Abs(rect.Left - _lastAppliedLeftPx) > 2)
+            {
+                _walkCurrentLeftPx = rect.Left;
+                _lastAppliedLeftPx = rect.Left;
+            }
+
+            if (IsPointOnArcher(cursorScreenPx))
+            {
+                _walkHoverElapsed += dt;
+                _walkAmount = Math.Max(0.0, _walkAmount - dt * 22.0);
+                if (_walkAmount == 0.0)
+                {
+                    _walkPhaseRad = 0.0;
+                }
+                if (_walkHoverElapsed > 4.0)
+                {
+                    StopWalkInPlace();
+                    _walkCooldownTimer = 6.0;
+                }
+                return;
+            }
+
+            _walkHoverElapsed = 0.0;
+            double remaining = _walkTargetLeftPx - _walkCurrentLeftPx;
+            double absRem = Math.Abs(remaining);
+            if (absRem > 0.5)
+            {
+                double dir = remaining < 0.0 ? -1.0 : 1.0;
+                _facingLeft = dir < 0.0;
+                _walkAmount = Math.Min(1.0, _walkAmount + dt * 22.0);
+
+                double cruiseSpeed = Math.Max(24.0, 0.45 * rect.Width);
+                double stepMag = Math.Min(absRem, cruiseSpeed * dt);
+                _walkCurrentLeftPx += dir * stepMag;
+
+                // Advance gait phase strictly by logical distance moved so the planted foot does not slide.
+                double logicalStep = (stepMag / Math.Max(1.0, rect.Width)) * character.LogicalWidth;
+                _walkPhaseRad = (_walkPhaseRad + (logicalStep / 25.0) * (2.0 * Math.PI)) % (2.0 * Math.PI);
+
+                int targetIntLeft = (int)Math.Round(_walkCurrentLeftPx);
+                if (targetIntLeft != _lastAppliedLeftPx)
+                {
+                    _lastAppliedLeftPx = targetIntLeft;
+                    _archerWindow.MoveHorizontalPx(targetIntLeft, rect.Top);
+                }
+            }
+
+            if (Math.Abs(_walkTargetLeftPx - _walkCurrentLeftPx) <= 0.5)
+            {
+                _walkCurrentLeftPx = _walkTargetLeftPx;
+                int finalIntLeft = (int)Math.Round(_walkCurrentLeftPx);
+                if (finalIntLeft != _lastAppliedLeftPx)
+                {
+                    _lastAppliedLeftPx = finalIntLeft;
+                    _archerWindow.MoveHorizontalPx(finalIntLeft, rect.Top);
+                }
+
+                _boredActivity = CharacterActivity.Idle;
+                _boredActivityTime = 0.0;
+                _boredNextSwitchTime = 2.4 + _rng.NextDouble() * 1.6;
+                _walkCooldownTimer = 5.5 + _rng.NextDouble() * 4.0;
+                _boredSwitchesSinceWalk = 0;
+                _walkAmount = 0.0;
+                _walkPhaseRad = 0.0;
+            }
+        }
+        else
+        {
+            StopWalkInPlace();
+            _walkAmount = Math.Max(0.0, _walkAmount - dt * 22.0);
+            if (_walkAmount == 0.0)
+            {
+                _walkPhaseRad = 0.0;
+            }
+        }
+    }
+
+    private static (int MinLeftPx, int MaxLeftPx) GetPatrolMonitorBoundsPx(double homeLeftPx, int topPx, int widthPx)
+    {
+        NativeMethods.TryGetMonitorBoundsForPointPx(
+            (int)Math.Round(homeLeftPx) + widthPx / 2,
+            topPx + 10,
+            out var workRect,
+            out var monitorRect);
+        return ComputeMonitorHorizontalBoundsPx(homeLeftPx, widthPx, workRect, monitorRect);
+    }
+
+    internal static (int MinLeftPx, int MaxLeftPx) ComputeMonitorHorizontalBoundsPx(
+        double homeLeftPx,
+        int widthPx,
+        NativeMethods.RECT workRect,
+        NativeMethods.RECT monitorRect)
+    {
+        const int edgeMarginPx = 8;
+        int minX = workRect.Left + edgeMarginPx;
+        int maxX = Math.Max(minX, workRect.Right - widthPx - edgeMarginPx);
+
+        int homeInt = (int)Math.Round(homeLeftPx);
+        int monitorMinX = monitorRect.Left;
+        int monitorMaxX = Math.Max(monitorMinX, monitorRect.Right - widthPx);
+        if (homeInt < minX)
+        {
+            minX = Math.Max(monitorMinX, homeInt);
+        }
+        if (homeInt > maxX)
+        {
+            maxX = Math.Min(monitorMaxX, homeInt);
+        }
+
+        return (minX, Math.Max(minX, maxX));
+    }
+
+    internal static double PickNextWalkTargetPx(
+        double currentLeftPx,
+        double homeLeftPx,
+        int widthPx,
+        int monitorMinLeftPx,
+        int monitorMaxLeftPx,
+        Random rng)
+    {
+        double w = Math.Max(32.0, widthPx);
+        double homeTol = Math.Max(10.0, 0.15 * w);
+        double minStep = Math.Max(18.0, 0.25 * w);
+        double roomLeft = homeLeftPx - monitorMinLeftPx;
+        double roomRight = monitorMaxLeftPx - homeLeftPx;
+        bool canGoLeft = roomLeft >= 0.45 * w;
+        bool canGoRight = roomRight >= 0.45 * w;
+
+        double SampleLeft() => Math.Clamp(homeLeftPx - (0.75 + rng.NextDouble() * 0.45) * w, monitorMinLeftPx, homeLeftPx);
+        double SampleRight() => Math.Clamp(homeLeftPx + (0.75 + rng.NextDouble() * 0.45) * w, homeLeftPx, monitorMaxLeftPx);
+
+        if (canGoLeft && canGoRight)
+        {
+            if (Math.Abs(currentLeftPx - homeLeftPx) <= homeTol)
+            {
+                return rng.Next(2) == 0 ? SampleLeft() : SampleRight();
+            }
+
+            if (currentLeftPx <= homeLeftPx - 0.50 * w)
+            {
+                return rng.Next(100) < 55 ? homeLeftPx : SampleRight();
+            }
+
+            if (currentLeftPx >= homeLeftPx + 0.50 * w)
+            {
+                return rng.Next(100) < 55 ? homeLeftPx : SampleLeft();
+            }
+
+            double leftCand = SampleLeft();
+            double rightCand = SampleRight();
+            int roll = rng.Next(100);
+            double preferred = roll < 40 ? homeLeftPx : (roll < 70 ? leftCand : rightCand);
+            if (Math.Abs(preferred - currentLeftPx) >= minStep)
+            {
+                return preferred;
+            }
+
+            double[] candidates = [homeLeftPx, leftCand, rightCand];
+            double best = currentLeftPx;
+            double bestDist = -1.0;
+            foreach (double cand in candidates)
+            {
+                double d = Math.Abs(cand - currentLeftPx);
+                if (d > bestDist)
+                {
+                    bestDist = d;
+                    best = cand;
+                }
+            }
+            return best;
+        }
+
+        if (canGoLeft || canGoRight)
+        {
+            double dir = canGoLeft ? -1.0 : 1.0;
+            double SampleMid() => Math.Clamp(homeLeftPx + dir * (0.60 + rng.NextDouble() * 0.30) * w, monitorMinLeftPx, monitorMaxLeftPx);
+            double SampleFar() => Math.Clamp(homeLeftPx + dir * (1.10 + rng.NextDouble() * 0.35) * w, monitorMinLeftPx, monitorMaxLeftPx);
+            double dist = Math.Abs(currentLeftPx - homeLeftPx);
+
+            if (dist <= homeTol)
+            {
+                return rng.Next(2) == 0 ? SampleMid() : SampleFar();
+            }
+
+            if (dist >= 0.98 * w)
+            {
+                return rng.Next(100) < 55 ? homeLeftPx : SampleMid();
+            }
+
+            if (rng.Next(100) < 55)
+            {
+                return homeLeftPx;
+            }
+
+            double far = SampleFar();
+            return Math.Abs(far - currentLeftPx) >= minStep ? far : homeLeftPx;
+        }
+
+        return currentLeftPx;
     }
 
     private CharacterActivity PickNextBoredActivity()
     {
         int roll = _rng.Next(100);
-        if (roll < 28) return CharacterActivity.Idle;
-        if (roll < 50) return CharacterActivity.BoredLookLeft;
-        if (roll < 72) return CharacterActivity.BoredLookRight;
-        if (roll < 88) return CharacterActivity.BoredFootTap;
+        if (roll < 20) return CharacterActivity.Idle;
+        if (roll < 44) return CharacterActivity.BoredLookLeft;
+        if (roll < 68) return CharacterActivity.BoredLookRight;
+        if (roll < 86) return CharacterActivity.BoredFootTap;
         return CharacterActivity.BoredYawn;
     }
 
     private void ScheduleNextRandomShot()
     {
         var (minSec, maxSec) = _settings.GetRandomShotIntervalRange();
-        _nextRandomShotTimer = minSec + _rng.NextDouble() * (maxSec - minSec);
+        _nextRandomShotTimer = minSec + _rng.NextDouble() * (maxSec - minSec) + (_isDrawing ? 0.9 : 0.0);
     }
 
     private static Point GetCurrentCursorScreenPx()
@@ -496,7 +834,17 @@ public partial class App : Application
     {
         Dispatcher.BeginInvoke(() =>
         {
-            _archerWindow?.ClampToVirtualScreen();
+            if (_archerWindow is not null)
+            {
+                _archerWindow.ClampToVirtualScreen();
+                if (_archerWindow.TryGetRectPx(out var rect))
+                {
+                    var (minLeft, maxLeft) = GetPatrolMonitorBoundsPx(_homeLeftPx, rect.Top, rect.Width);
+                    _homeLeftPx = Math.Clamp(_homeLeftPx, minLeft, maxLeft);
+                    _walkCurrentLeftPx = rect.Left;
+                    _lastAppliedLeftPx = rect.Left;
+                }
+            }
             _soundEffects?.ResetPools();
         });
     }
@@ -543,6 +891,10 @@ public partial class App : Application
 
     private void OnArcherPositionChanged(double leftPx, double topPx)
     {
+        StopWalkInPlace();
+        _homeLeftPx = leftPx;
+        _walkCurrentLeftPx = leftPx;
+        _lastAppliedLeftPx = (int)Math.Round(leftPx);
         _settings.WindowLeft = leftPx;
         _settings.WindowTop = topPx;
         _settings.Save();
@@ -553,6 +905,7 @@ public partial class App : Application
         _isPaused = !_isPaused;
         if (_isPaused)
         {
+            StopWalkInPlace();
             _isDrawing = false;
             _isRecoiling = false;
             _isReloading = false;
@@ -572,6 +925,17 @@ public partial class App : Application
         _settings.RandomShooting = !_settings.RandomShooting;
         _settings.Save();
         ScheduleNextRandomShot();
+        SyncAllMenus();
+    }
+
+    private void ToggleWalkWhenBored()
+    {
+        _settings.WalkWhenBored = !_settings.WalkWhenBored;
+        if (!_settings.WalkWhenBored)
+        {
+            StopWalkInPlace();
+        }
+        _settings.Save();
         SyncAllMenus();
     }
 
@@ -597,13 +961,22 @@ public partial class App : Application
 
     private void SetSizePreset(string sizePreset)
     {
+        StopWalkInPlace();
         _settings.SizePreset = sizePreset;
         _settings.Normalize();
+        NativeMethods.RECT oldRect = default;
+        bool hadOld = _archerWindow is not null && _archerWindow.TryGetRectPx(out oldRect);
         _archerWindow?.ApplySize(_settings.GetTargetHeightDips());
-        if (_archerWindow is not null && _archerWindow.TryGetPositionPx(out int leftPx, out int topPx))
+        if (_archerWindow is not null && _archerWindow.TryGetRectPx(out var newRect))
         {
-            _settings.WindowLeft = leftPx;
-            _settings.WindowTop = topPx;
+            double deltaW = hadOld ? (oldRect.Width - newRect.Width) : 0.0;
+            _homeLeftPx += deltaW;
+            var (minLeft, maxLeft) = GetPatrolMonitorBoundsPx(_homeLeftPx, newRect.Top, newRect.Width);
+            _homeLeftPx = Math.Clamp(_homeLeftPx, minLeft, maxLeft);
+            _walkCurrentLeftPx = newRect.Left;
+            _lastAppliedLeftPx = newRect.Left;
+            _settings.WindowLeft = Math.Round(_homeLeftPx);
+            _settings.WindowTop = newRect.Top;
         }
         _settings.Save();
         SyncAllMenus();
@@ -659,9 +1032,13 @@ public partial class App : Application
             return;
         }
 
+        StopWalkInPlace();
         _archerWindow.PositionDefault();
         if (_archerWindow.TryGetPositionPx(out int leftPx, out int topPx))
         {
+            _homeLeftPx = leftPx;
+            _walkCurrentLeftPx = leftPx;
+            _lastAppliedLeftPx = leftPx;
             _settings.WindowLeft = leftPx;
             _settings.WindowTop = topPx;
             _settings.Save();
@@ -674,6 +1051,7 @@ public partial class App : Application
             IsPaused: _isPaused,
             ShootOnClick: _settings.ShootOnClick,
             RandomShooting: _settings.RandomShooting,
+            WalkWhenBored: _settings.WalkWhenBored,
             SoundEnabled: _settings.SoundEnabled,
             Frequency: _settings.Frequency,
             SizePreset: _settings.SizePreset,
@@ -725,9 +1103,9 @@ public partial class App : Application
 
         if (_ownsMutex)
         {
-            if (_archerWindow is not null && _archerWindow.TryGetPositionPx(out int leftPx, out int topPx))
+            if (_archerWindow is not null && _archerWindow.TryGetPositionPx(out _, out int topPx))
             {
-                _settings.WindowLeft = leftPx;
+                _settings.WindowLeft = Math.Round(_homeLeftPx);
                 _settings.WindowTop = topPx;
                 _settings.Save();
             }
@@ -879,6 +1257,36 @@ public partial class App : Application
                     ReloadProgress: rp));
             }
 
+            foreach (double wp in new[] { 0.0, 0.5 * Math.PI, Math.PI, 1.5 * Math.PI, 2.0 * Math.PI })
+            {
+                foreach (double wa in new[] { 0.0, 0.5, 1.0 })
+                {
+                    visual.Update(new CharacterRenderState(
+                        WorldAimAngleRad: 0.0,
+                        FacingLeft: false,
+                        DrawProgress: 0.0,
+                        RecoilProgress: 0.0,
+                        Activity: CharacterActivity.BoredWalk,
+                        ActivityTime: 0.5,
+                        TotalTime: 4.0 + wp,
+                        IsBlinking: false,
+                        WalkPhase: wp,
+                        WalkAmount: wa));
+                }
+            }
+
+            visual.Update(new CharacterRenderState(
+                WorldAimAngleRad: 0.0,
+                FacingLeft: false,
+                DrawProgress: 0.0,
+                RecoilProgress: 0.0,
+                Activity: CharacterActivity.Idle,
+                ActivityTime: 0.0,
+                TotalTime: 5.0,
+                IsBlinking: false,
+                WalkPhase: 0.0,
+                WalkAmount: 0.0));
+
             Point spawn = visual.GetProjectileSpawnLocal();
             if (double.IsNaN(spawn.X) || double.IsNaN(spawn.Y))
             {
@@ -902,6 +1310,7 @@ public partial class App : Application
                 CharacterId = "indian_archer",
                 ShootOnClick = false,
                 RandomShooting = true,
+                WalkWhenBored = false,
                 SoundEnabled = true,
                 Frequency = "Frequent",
                 SizePreset = "Large",
@@ -915,6 +1324,7 @@ public partial class App : Application
             if (roundTripped.CharacterId != original.CharacterId ||
                 roundTripped.ShootOnClick != original.ShootOnClick ||
                 roundTripped.RandomShooting != original.RandomShooting ||
+                roundTripped.WalkWhenBored != original.WalkWhenBored ||
                 roundTripped.SoundEnabled != original.SoundEnabled ||
                 roundTripped.Frequency != original.Frequency ||
                 roundTripped.SizePreset != original.SizePreset ||
@@ -1030,6 +1440,7 @@ public partial class App : Application
                 TogglePause = () => { },
                 ToggleShootOnClick = () => { },
                 ToggleRandomShooting = () => { },
+                ToggleWalkWhenBored = () => { },
                 ToggleSound = () => { },
                 SetFrequency = _ => { },
                 SetSizePreset = _ => { },
@@ -1052,6 +1463,7 @@ public partial class App : Application
                 IsPaused: false,
                 ShootOnClick: true,
                 RandomShooting: true,
+                WalkWhenBored: true,
                 SoundEnabled: false,
                 Frequency: "Normal",
                 SizePreset: "Medium",
@@ -1063,6 +1475,7 @@ public partial class App : Application
                 IsPaused: true,
                 ShootOnClick: false,
                 RandomShooting: false,
+                WalkWhenBored: false,
                 SoundEnabled: true,
                 Frequency: "Frequent",
                 SizePreset: "Large",
@@ -1081,6 +1494,114 @@ public partial class App : Application
                 return 1;
             }
             aboutWindow.Close();
+
+            // 12. Verify monitor horizontal bounds clamping and 3-zone waypoint selection.
+            var testWork = new NativeMethods.RECT { Left = 100, Top = 0, Right = 900, Bottom = 800 };
+            var testMonitor = new NativeMethods.RECT { Left = 0, Top = 0, Right = 1000, Bottom = 800 };
+            var (bMin, bMax) = ComputeMonitorHorizontalBoundsPx(500, 88, testWork, testMonitor);
+            if (bMin != 108 || bMax != 804)
+            {
+                Console.Error.WriteLine($"FAIL: WorkArea horizontal bounds unexpected ({bMin}, {bMax})");
+                return 1;
+            }
+            var (tMin, tMax) = ComputeMonitorHorizontalBoundsPx(50, 88, testWork, testMonitor);
+            if (tMin != 50 || tMax != 804)
+            {
+                Console.Error.WriteLine($"FAIL: Taskbar-expanded bounds unexpected ({tMin}, {tMax})");
+                return 1;
+            }
+
+            var walkRng = new Random(42);
+            bool sawLeftFromHome = false;
+            bool sawRightFromHome = false;
+            for (int i = 0; i < 60; i++)
+            {
+                double t = PickNextWalkTargetPx(500, 500, 88, 100, 900, walkRng);
+                if (t < 100 || t > 900)
+                {
+                    Console.Error.WriteLine($"FAIL: Home walk target out of bounds ({t:F1})");
+                    return 1;
+                }
+                if (t < 440) sawLeftFromHome = true;
+                if (t > 560) sawRightFromHome = true;
+            }
+            if (!sawLeftFromHome || !sawRightFromHome)
+            {
+                Console.Error.WriteLine($"FAIL: Home waypoint did not visit both sides (left={sawLeftFromHome}, right={sawRightFromHome})");
+                return 1;
+            }
+
+            bool sawHomeFromLeft = false;
+            bool sawRightFromLeft = false;
+            for (int i = 0; i < 60; i++)
+            {
+                double t = PickNextWalkTargetPx(410, 500, 88, 100, 900, walkRng);
+                if (t < 100 || t > 900)
+                {
+                    Console.Error.WriteLine($"FAIL: Left walk target out of bounds ({t:F1})");
+                    return 1;
+                }
+                if (Math.Abs(t - 500) < 0.5) sawHomeFromLeft = true;
+                if (t > 560) sawRightFromLeft = true;
+            }
+            if (!sawHomeFromLeft || !sawRightFromLeft)
+            {
+                Console.Error.WriteLine($"FAIL: Left waypoint did not cover home & direct right (home={sawHomeFromLeft}, right={sawRightFromLeft})");
+                return 1;
+            }
+
+            bool sawInwardCorner = false;
+            bool sawReturnCorner = false;
+            for (int i = 0; i < 60; i++)
+            {
+                double tOut = PickNextWalkTargetPx(812, 812, 88, 100, 820, walkRng);
+                if (tOut < 100 || tOut > 820)
+                {
+                    Console.Error.WriteLine($"FAIL: Corner walk target out of bounds ({tOut:F1})");
+                    return 1;
+                }
+                if (tOut < 812 - 45) sawInwardCorner = true;
+
+                double tBack = PickNextWalkTargetPx(700, 812, 88, 100, 820, walkRng);
+                if (tBack < 100 || tBack > 820)
+                {
+                    Console.Error.WriteLine($"FAIL: Corner return target out of bounds ({tBack:F1})");
+                    return 1;
+                }
+                if (Math.Abs(tBack - 812) < 0.5) sawReturnCorner = true;
+            }
+            if (!sawInwardCorner || !sawReturnCorner)
+            {
+                Console.Error.WriteLine($"FAIL: Corner waypoint missing inward/return (inward={sawInwardCorner}, return={sawReturnCorner})");
+                return 1;
+            }
+
+            if (!NativeMethods.TryGetMonitorBoundsForPointPx(100, 100, out var liveWork, out var liveMon) ||
+                liveWork.Width <= 100 ||
+                liveMon.Width < liveWork.Width)
+            {
+                Console.Error.WriteLine($"FAIL: Live monitor bounds query unexpected (workW={liveWork.Width}, monW={liveMon.Width})");
+                return 1;
+            }
+
+            if (!ShouldRollBoredWalk(2, walkRng))
+            {
+                Console.Error.WriteLine("FAIL: ShouldRollBoredWalk streak guarantee failed at count=2");
+                return 1;
+            }
+
+            bool sawWalkTrue = false;
+            bool sawWalkFalse = false;
+            for (int i = 0; i < 30; i++)
+            {
+                if (ShouldRollBoredWalk(0, walkRng)) sawWalkTrue = true;
+                else sawWalkFalse = true;
+            }
+            if (!sawWalkTrue || !sawWalkFalse)
+            {
+                Console.Error.WriteLine($"FAIL: ShouldRollBoredWalk(0) distribution unexpected (true={sawWalkTrue}, false={sawWalkFalse})");
+                return 1;
+            }
 
             return 0;
         }

@@ -43,6 +43,12 @@ public sealed class IndianArcherVisual : ICharacterVisual
     private readonly RotateTransform _headTiltRotate;
     private readonly RotateTransform _feather1Rotate;
     private readonly RotateTransform _feather2Rotate;
+    private readonly ScaleTransform _shadowScale;
+    private readonly RotateTransform _backLegRotate;
+    private readonly TranslateTransform _backLegTranslate;
+    private readonly RotateTransform _backFootRotate;
+    private readonly RotateTransform _frontLegRotate;
+    private readonly TranslateTransform _frontLegTranslate;
     private readonly RotateTransform _frontFootRotate;
     private readonly TranslateTransform _frontFootTranslate;
 
@@ -97,11 +103,13 @@ public sealed class IndianArcherVisual : ICharacterVisual
         };
 
         // Soft ground shadow (stays centered and unflipped).
+        _shadowScale = new ScaleTransform(1.0, 1.0, 27.0, 5.5);
         var shadow = new Ellipse
         {
             Width = 54,
             Height = 11,
-            Fill = FreezeBrush("#000000", 60)
+            Fill = FreezeBrush("#000000", 60),
+            RenderTransform = _shadowScale
         };
         Canvas.SetLeft(shadow, 28);
         Canvas.SetTop(shadow, 105);
@@ -130,7 +138,19 @@ public sealed class IndianArcherVisual : ICharacterVisual
         };
         torsoAndHead.Children.Add(quiverGroup);
 
-        // 2. Legs & moccasins (stationary anchor, front foot can tap)
+        // 2. Legs & moccasins (stationary anchor at rest, hip-pivoted for walking, front foot can tap)
+        _backLegRotate = new RotateTransform(0, 47, 87);
+        _backLegTranslate = new TranslateTransform(0, 0);
+        var backLegGroup = new TransformGroup();
+        backLegGroup.Children.Add(_backLegRotate);
+        backLegGroup.Children.Add(_backLegTranslate);
+        var backLegCanvas = new Canvas
+        {
+            Width = CanvasWidth,
+            Height = CanvasHeight,
+            RenderTransform = backLegGroup
+        };
+
         var backLeg = new Rectangle
         {
             Width = 10,
@@ -143,10 +163,25 @@ public sealed class IndianArcherVisual : ICharacterVisual
         };
         Canvas.SetLeft(backLeg, 42);
         Canvas.SetTop(backLeg, 86);
-        characterCanvas.Children.Add(backLeg);
+        backLegCanvas.Children.Add(backLeg);
 
+        _backFootRotate = new RotateTransform(0, 41, 107);
         var backBoot = BuildMoccasin(39, 100);
-        characterCanvas.Children.Add(backBoot);
+        backBoot.RenderTransform = _backFootRotate;
+        backLegCanvas.Children.Add(backBoot);
+        characterCanvas.Children.Add(backLegCanvas);
+
+        _frontLegRotate = new RotateTransform(0, 63, 87);
+        _frontLegTranslate = new TranslateTransform(0, 0);
+        var frontLegGroup = new TransformGroup();
+        frontLegGroup.Children.Add(_frontLegRotate);
+        frontLegGroup.Children.Add(_frontLegTranslate);
+        var frontLegCanvas = new Canvas
+        {
+            Width = CanvasWidth,
+            Height = CanvasHeight,
+            RenderTransform = frontLegGroup
+        };
 
         var frontLeg = new Rectangle
         {
@@ -160,7 +195,7 @@ public sealed class IndianArcherVisual : ICharacterVisual
         };
         Canvas.SetLeft(frontLeg, 58);
         Canvas.SetTop(frontLeg, 86);
-        characterCanvas.Children.Add(frontLeg);
+        frontLegCanvas.Children.Add(frontLeg);
 
         _frontFootRotate = new RotateTransform(0, 58, 107);
         _frontFootTranslate = new TranslateTransform(0, 0);
@@ -169,7 +204,8 @@ public sealed class IndianArcherVisual : ICharacterVisual
         frontFootGroup.Children.Add(_frontFootTranslate);
         var frontBoot = BuildMoccasin(56, 100);
         frontBoot.RenderTransform = frontFootGroup;
-        characterCanvas.Children.Add(frontBoot);
+        frontLegCanvas.Children.Add(frontBoot);
+        characterCanvas.Children.Add(frontLegCanvas);
 
         // 3. Torso (buckskin tunic + fringe + turquoise/crimson sash)
         BuildTorso(torsoAndHead);
@@ -587,11 +623,53 @@ public sealed class IndianArcherVisual : ICharacterVisual
             or CharacterActivity.Reloading;
         bool isReloading = state.Activity == CharacterActivity.Reloading;
         double reloadP = Math.Clamp(state.ReloadProgress, 0.0, 1.0);
+        double walkAmt = Math.Clamp(state.WalkAmount, 0.0, 1.0);
+        if (walkAmt < 0.0005)
+        {
+            walkAmt = 0.0;
+        }
+
+        // Procedural hip-pivoted walk cycle (all transforms exactly zero/1.0 when walkAmt == 0)
+        double walkSin = 0.0;
+        double walkCos = 0.0;
+        if (walkAmt > 0.0)
+        {
+            double p = state.WalkPhase;
+            walkSin = Math.Sin(p);
+            walkCos = Math.Cos(p);
+            double frontLift = Math.Max(0.0, walkCos);
+            double backLift = Math.Max(0.0, -walkCos);
+
+            _frontLegRotate.Angle = -18.0 * walkSin * walkAmt;
+            _backLegRotate.Angle = 18.0 * walkSin * walkAmt;
+            _frontLegTranslate.X = -3.8 * walkAmt;
+            _frontLegTranslate.Y = -2.5 * frontLift * walkAmt;
+            _backLegTranslate.X = 3.8 * walkAmt;
+            _backLegTranslate.Y = -2.5 * backLift * walkAmt;
+            _backFootRotate.Angle = -8.0 * backLift * walkAmt;
+            _shadowScale.ScaleX = 1.0 + 0.07 * Math.Abs(walkSin) * walkAmt;
+        }
+        else
+        {
+            _frontLegRotate.Angle = 0.0;
+            _backLegRotate.Angle = 0.0;
+            _frontLegTranslate.X = 0.0;
+            _frontLegTranslate.Y = 0.0;
+            _backLegTranslate.X = 0.0;
+            _backLegTranslate.Y = 0.0;
+            _backFootRotate.Angle = 0.0;
+            _shadowScale.ScaleX = 1.0;
+        }
 
         // Breathing & subtle idle bob
         double breatheSpeed = isCombatActive ? 3.2 : 2.1;
         double breatheAmp = isCombatActive ? 1.0 : 1.4;
         double bobY = Math.Sin(state.TotalTime * breatheSpeed) * breatheAmp;
+
+        if (walkAmt > 0.0)
+        {
+            bobY -= Math.Abs(walkCos) * 1.7 * walkAmt;
+        }
 
         if (state.Activity == CharacterActivity.BoredYawn)
         {
@@ -606,8 +684,9 @@ public sealed class IndianArcherVisual : ICharacterVisual
         double recoilBounce = state.RecoilProgress > 0.0
             ? Math.Sin(state.RecoilProgress * Math.PI * 3.0) * Math.Exp(-state.RecoilProgress * 3.0) * 14.0
             : 0.0;
-        _feather1Rotate.Angle = Math.Sin(state.TotalTime * 2.6) * 4.5 + recoilBounce;
-        _feather2Rotate.Angle = Math.Cos(state.TotalTime * 2.2 + 0.6) * 5.2 + recoilBounce * 1.15;
+        double walkFeatherSway = walkAmt > 0.0 ? Math.Sin(state.WalkPhase * 2.0) * 2.4 * walkAmt : 0.0;
+        _feather1Rotate.Angle = Math.Sin(state.TotalTime * 2.6) * 4.5 + recoilBounce + walkFeatherSway;
+        _feather2Rotate.Angle = Math.Cos(state.TotalTime * 2.2 + 0.6) * 5.2 + recoilBounce * 1.15 + walkFeatherSway;
 
         // Flip-safe bow aim angle
         double targetBowRad;
@@ -635,8 +714,9 @@ public sealed class IndianArcherVisual : ICharacterVisual
         }
         else
         {
-            // Relaxed resting angle with subtle idle sway
-            targetBowRad = RestingBowAngleRad + Math.Sin(state.TotalTime * 1.4) * 0.04;
+            // Relaxed resting angle with subtle idle sway (and gentle counter-swing while walking)
+            targetBowRad = RestingBowAngleRad + Math.Sin(state.TotalTime * 1.4) * 0.04
+                - 0.08 * walkAmt + walkSin * 0.07 * walkAmt;
         }
 
         double lerpRate = isCombatActive ? 0.50 : 0.18;
@@ -741,16 +821,21 @@ public sealed class IndianArcherVisual : ICharacterVisual
         {
             _reloadLayer.Visibility = Visibility.Collapsed;
             _reloadArrow.Visibility = Visibility.Collapsed;
-            _quiverRotate.Angle = 0.0;
+            _quiverRotate.Angle = walkAmt > 0.0 ? Math.Sin(state.WalkPhase * 2.0) * 2.2 * walkAmt : 0.0;
             _quiverFeather2.Visibility = Visibility.Visible;
         }
 
-        // Foot tap during BoredFootTap
+        // Foot tap during BoredFootTap, or ankle tilt during walk forward swing
         if (state.Activity == CharacterActivity.BoredFootTap)
         {
             double tap = Math.Abs(Math.Sin(state.ActivityTime * 7.5));
             _frontFootRotate.Angle = -14.0 * tap;
             _frontFootTranslate.Y = -2.2 * tap;
+        }
+        else if (walkAmt > 0.0)
+        {
+            _frontFootRotate.Angle = -8.0 * Math.Max(0.0, walkCos) * walkAmt;
+            _frontFootTranslate.Y = 0.0;
         }
         else
         {
@@ -777,6 +862,11 @@ public sealed class IndianArcherVisual : ICharacterVisual
                 break;
             case CharacterActivity.BoredYawn:
                 headTilt = -6.0 * Math.Sin(Math.Clamp(state.ActivityTime / 1.8, 0.0, 1.0) * Math.PI);
+                break;
+            case CharacterActivity.BoredWalk:
+                headTilt = 2.0 * walkAmt;
+                pupilOffsetX = 1.5;
+                pupilOffsetY = 0.0;
                 break;
             case CharacterActivity.Reloading:
                 double lookBackFactor = reloadP < 0.60

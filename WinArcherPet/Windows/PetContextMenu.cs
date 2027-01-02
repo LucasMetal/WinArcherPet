@@ -12,6 +12,7 @@ public sealed class MenuCallbacks
     public required Action TogglePause { get; init; }
     public required Action ToggleShootOnClick { get; init; }
     public required Action ToggleRandomShooting { get; init; }
+    public required Action ToggleWalkWhenBored { get; init; }
     public required Action ToggleSound { get; init; }
     public required Action<string> SetFrequency { get; init; }
     public required Action<string> SetSizePreset { get; init; }
@@ -29,6 +30,7 @@ public sealed record MenuStateSnapshot(
     bool IsPaused,
     bool ShootOnClick,
     bool RandomShooting,
+    bool WalkWhenBored,
     bool SoundEnabled,
     string Frequency,
     string SizePreset,
@@ -42,6 +44,7 @@ public sealed class PetContextMenu
     private MenuItem? _pauseItem;
     private MenuItem? _shootOnClickItem;
     private MenuItem? _randomShootingItem;
+    private MenuItem? _walkWhenBoredItem;
     private MenuItem? _soundItem;
     private MenuItem? _stickToWindowsItem;
     private readonly Dictionary<string, MenuItem> _frequencyItems = new(StringComparer.OrdinalIgnoreCase);
@@ -150,6 +153,11 @@ public sealed class PetContextMenu
             _randomShootingItem.IsChecked = state.RandomShooting;
         }
 
+        if (_walkWhenBoredItem is not null)
+        {
+            _walkWhenBoredItem.IsChecked = state.WalkWhenBored;
+        }
+
         if (_soundItem is not null)
         {
             _soundItem.IsChecked = state.SoundEnabled;
@@ -238,6 +246,10 @@ public sealed class PetContextMenu
         _randomShootingItem = new MenuItem { Header = "Random Shooting", IsCheckable = true };
         _randomShootingItem.Click += (_, _) => callbacks.ToggleRandomShooting();
         menu.Items.Add(_randomShootingItem);
+
+        _walkWhenBoredItem = new MenuItem { Header = "Walk When Bored", IsCheckable = true };
+        _walkWhenBoredItem.Click += (_, _) => callbacks.ToggleWalkWhenBored();
+        menu.Items.Add(_walkWhenBoredItem);
 
         _soundItem = new MenuItem { Header = "Sound", IsCheckable = true };
         _soundItem.Click += (_, _) => callbacks.ToggleSound();

@@ -105,6 +105,10 @@ public partial class ArcherWindow : Window
         return false;
     }
 
+    public bool TryGetRectPx(out NativeMethods.RECT rect) => NativeMethods.TryGetWindowRect(this, out rect);
+
+    public void MoveHorizontalPx(int leftPx, int topPx) => NativeMethods.MoveWindowTopmostPx(this, leftPx, topPx);
+
     public void ClampToVirtualScreen()
     {
         if (!NativeMethods.TryGetWindowRect(this, out var rect))

@@ -8,6 +8,7 @@ public sealed class AppSettings
     public string CharacterId { get; set; } = "indian_archer";
     public bool ShootOnClick { get; set; } = true;
     public bool RandomShooting { get; set; } = true;
+    public bool WalkWhenBored { get; set; } = true;
     public bool SoundEnabled { get; set; } = false;
     public string Frequency { get; set; } = "Normal";
     public string SizePreset { get; set; } = "Medium";

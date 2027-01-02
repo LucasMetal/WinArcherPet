@@ -68,8 +68,8 @@ WinArcherPet uses a **two-tier transparent window model** operating in **Win32 p
 ## Build & Verification Commands
 Run from the repository root:
 
-- **Default to Debug Builds:** Always use `dotnet build` (`Debug` configuration) during normal feature work, refactoring, and quick local checks to keep iteration fast.
-- **When to Run `--verify`:** Do not run `--verify` after every intermediate build. Run it once **before committing or cutting a release**, or when finishing changes to a covered area (DPI setup, arrow physics, `WindowTracker`, audio synthesis, `CharacterRegistry`/characters, `AppSettings`, `PetContextMenu`, or `AboutWindow`).
+- **Default to Debug Builds ONLY:** During local development, feature work, bug fixes, and quick checks, **only run the `Debug` build** (`dotnet build`). Do **not** run `Release` builds, `--verify`, `WinArcher.DocGen`, or `dotnet publish` during iterative dev turns.
+- **When to Run `Release` Builds & `--verify`:** Only run `Release` builds and `--verify` **before committing or cutting a release**, when a publish is coming up, when explicitly requested by the user, or when finalizing changes to a covered area (DPI setup, arrow physics, `WindowTracker`, audio synthesis, `CharacterRegistry`/characters, `AppSettings`, `PetContextMenu`, or `AboutWindow`).
 - **When to Trigger a Release Publish Test:** Run `dotnet publish WinArcherPet/WinArcherPet.csproj -c Release -p:PublishProfile=Win64SingleFile` and verify the standalone `.exe` **before cutting a release**, or **whenever changes touch**:
   - Asset loading, embedded resources, or file/directory path resolution (which can behave differently inside a single-file bundle).
   - Timers, background threading, or animation loop pacing (where `Release` JIT optimizations can expose timing or race conditions).
@@ -95,10 +95,10 @@ dotnet publish WinArcherPet/WinArcherPet.csproj -c Release -p:PublishProfile=Win
 ```
 
 ### Sandboxed Agent Builds
-Keep [WinArcherPet/WinArcherPet.csproj](WinArcherPet/WinArcherPet.csproj) standard for normal developer builds. When building inside a restricted Windows sandbox, pass these MSBuild flags to avoid Windows Registry lookup (`MSB4184`), system git config access (`C:\ProgramData\git\config`), and Roslyn named-pipe server timeouts (drop `-c Release` for Debug; run standard `dotnet restore` once if `obj/` is clean):
+Keep [WinArcherPet/WinArcherPet.csproj](WinArcherPet/WinArcherPet.csproj) standard for normal developer builds. When building inside a restricted Windows sandbox, pass these MSBuild flags to avoid Windows Registry lookup (`MSB4184`), system git config access (`C:\ProgramData\git\config`), and Roslyn named-pipe server timeouts (default to `Debug`; add `-c Release` only when pre-commit/release/publish verification is due; run standard `dotnet restore` once if `obj/` is clean):
 
 ```powershell
-dotnet build WinArcherPet.sln -c Release --no-restore -p:TargetPlatformMoniker=Windows%2CVersion=7.0 -p:TargetPlatformDisplayName="Windows 7.0" -p:GitRepositoryConfigurationScope=local -p:UseSharedCompilation=false -m:1
+dotnet build WinArcherPet.sln --no-restore -p:TargetPlatformMoniker=Windows%2CVersion=7.0 -p:TargetPlatformDisplayName="Windows 7.0" -p:GitRepositoryConfigurationScope=local -p:UseSharedCompilation=false -m:1
 ```
 
 (The comma in `TargetPlatformMoniker` must be escaped as `%2C`; otherwise MSBuild splits it into a separate `-p:Version=7.0` property and overrides `<Version>` in `.csproj`.)

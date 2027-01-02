@@ -33,6 +33,8 @@ public static class NativeMethods
     public const uint SWP_NOACTIVATE = 0x0010;
     public const uint SWP_NOOWNERZORDER = 0x0200;
 
+    public const uint MONITOR_DEFAULTTONEAREST = 0x00000002u;
+
     public static readonly IntPtr HWND_TOPMOST = new(-1);
     public static readonly IntPtr DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2 = new(-4);
 
@@ -53,6 +55,15 @@ public static class NativeMethods
 
         public readonly int Width => Right - Left;
         public readonly int Height => Bottom - Top;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct MONITORINFO
+    {
+        public int cbSize;
+        public RECT rcMonitor;
+        public RECT rcWork;
+        public uint dwFlags;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -93,6 +104,13 @@ public static class NativeMethods
 
     [DllImport("user32.dll")]
     public static extern int GetSystemMetrics(int nIndex);
+
+    [DllImport("user32.dll")]
+    public static extern IntPtr MonitorFromPoint(POINT pt, uint dwFlags);
+
+    [DllImport("user32.dll", EntryPoint = "GetMonitorInfoW", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool GetMonitorInfo(IntPtr hMonitor, ref MONITORINFO lpmi);
 
     [DllImport("user32.dll")]
     public static extern IntPtr GetThreadDpiAwarenessContext();
@@ -269,6 +287,35 @@ public static class NativeMethods
             Right = left + width,
             Bottom = top + height
         };
+    }
+
+    public static bool TryGetMonitorBoundsForPointPx(int px, int py, out RECT workRect, out RECT monitorRect)
+    {
+        try
+        {
+            IntPtr hMonitor = MonitorFromPoint(new POINT { X = px, Y = py }, MONITOR_DEFAULTTONEAREST);
+            if (hMonitor != IntPtr.Zero)
+            {
+                var info = new MONITORINFO { cbSize = Marshal.SizeOf<MONITORINFO>() };
+                if (GetMonitorInfo(hMonitor, ref info) &&
+                    info.rcMonitor.Width > 0 &&
+                    info.rcMonitor.Height > 0)
+                {
+                    workRect = info.rcWork;
+                    monitorRect = info.rcMonitor;
+                    return true;
+                }
+            }
+        }
+        catch
+        {
+            // Fall back to virtual screen rect.
+        }
+
+        var fallback = GetVirtualScreenRectPx();
+        workRect = fallback;
+        monitorRect = fallback;
+        return false;
     }
 
     public static bool IsPerMonitorV2Aware()

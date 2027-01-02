@@ -9,6 +9,7 @@ public enum CharacterActivity
     BoredLookRight,
     BoredFootTap,
     BoredYawn,
+    BoredWalk,
     Aiming,
     Drawing,
     Recoil,
@@ -24,7 +25,9 @@ public readonly record struct CharacterRenderState(
     double ActivityTime,
     double TotalTime,
     bool IsBlinking,
-    double ReloadProgress = 0.0);
+    double ReloadProgress = 0.0,
+    double WalkPhase = 0.0,
+    double WalkAmount = 0.0);
 
 public interface IProjectileVisual
 {
